@@ -17,6 +17,7 @@
 
     <!-- ★ 核心解析套件 -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.3.0/exceljs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
 
     <!-- ★ PDF 解析套件 -->
@@ -55,7 +56,7 @@
     <div id="root"></div>
 
     <script>
-/* IGK 名谷シフトPDF 自動取込モジュール (pdf.js 6.x 用 / ブラウザ・Node 両対応) */
+/* IGK シフト表 自動取込モジュール (名谷: Excel / PDF、六甲: PDF。pdf.js 6.x 用 / ブラウザ・Node 両対応) */
 (function (root) {
   const IGKA_OK = new Set(['Monika', 'Mozelle', 'Gio', 'Sadia', 'Kim', 'Bjoerg', 'Nilima']);
   const BOTH_CAMPUS = new Set(['Gio', 'Kim']);
@@ -67,7 +68,8 @@
   const toHex = (a) => typeof a[0] === 'string' ? a[0].toLowerCase()
     : '#' + a.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
 
-  async function extract(pdfjs, page) {
+  // minLine / minRect: これより短い縦線・小さい四角形は無視する (pt)。縮小されたPDFを読む時は小さい値を渡す
+  async function extract(pdfjs, page, minLine = 20, minRect = 3) {
     const H = page.view[3];
     const ol = await page.getOperatorList();
     const O = pdfjs.OPS, paint = new Set([O.fill, O.eoFill, O.fillStroke, O.eoFillStroke, O.closeFillStroke, O.closeEOFillStroke]);
@@ -84,7 +86,7 @@
         // ★ 追加: 線で引かれた縦の罫線 (名谷では日と日の境界の太線) を拾う。命令ごとの長さ: 移動/線=3, 曲線=7, 2次曲線=5, 閉じる=1
         const d = Array.from(a[1] && a[1][0] ? a[1][0] : []); let pts = [];
         const flush = () => { if (pts.length >= 2) { const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-          if (Math.max(...xs) - Math.min(...xs) < 0.5 && Math.max(...ys) - Math.min(...ys) > 20) vlines.push({ x: (Math.max(...xs) + Math.min(...xs)) / 2, top: Math.min(...ys), bottom: Math.max(...ys) }); } pts = []; };
+          if (Math.max(...xs) - Math.min(...xs) < 0.5 && Math.max(...ys) - Math.min(...ys) > minLine) vlines.push({ x: (Math.max(...xs) + Math.min(...xs)) / 2, top: Math.min(...ys), bottom: Math.max(...ys) }); } pts = []; };
         for (let k = 0; k < d.length;) { const op = d[k]; if (op === 0) flush();
           if (op === 0 || op === 1) pts.push([ctm[0]*d[k+1] + ctm[2]*d[k+2] + ctm[4], H - (ctm[1]*d[k+1] + ctm[3]*d[k+2] + ctm[5])]);
           k += op === 4 ? 1 : op === 2 ? 7 : op === 3 ? 5 : 3; }
@@ -100,7 +102,7 @@
         const r = { x0: Math.min(...xs), x1: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys), color: fill };
         // ★ 修正: 横に並んだ同じ色のセルは1つの長い四角形で描かれる (例: 10/20 15:00 は Taka〜Kim の4人分で幅244)。
         // 以前は幅200以上を捨てていたため、その時間が抜けていた。名谷の解析は自分で幅40未満に絞っているので影響なし。
-        if (r.x1 - r.x0 > 3 && r.bottom - r.top > 3) rects.push(r);
+        if (r.x1 - r.x0 > minRect && r.bottom - r.top > minRect) rects.push(r);
       }
     });
     const tc = await page.getTextContent();
@@ -113,10 +115,35 @@
     return { rects, words, H, vlines };
   }
 
+  // ★ 修正: PDFの用紙サイズ (A3/A4・縦/横) で文字や列の大きさが変わるため、解析の前に基準の大きさへそろえる。
+  // 以前は「同じ列かどうか」を 7〜9pt の固定値で判定していたので、A4で保存したPDFでは隣の列の人と混ざっていた
+  // (例: 11/16 の 篠崎 に左隣の Bjoerg の 8:30-17:30 と IGKA 0.5 が入り、11/18・25・27 は「馬場篠崎」になって消えた)。
+  // 基準 = これまで正しく読めていたA3の表: 時刻の行の間隔 6.25pt (10月・A3横)、1列の幅 14.7pt (11月・A3縦)
+  const REF_ROW = 6.25, REF_COL = 14.7;
+  const median = (a) => { const b = [...a].sort((p, q) => p - q); return b[b.length >> 1]; };
+  function toRefScale(ex) {
+    const labs = ex.words.filter((w) => /^\d{1,2}:\d{2}$/.test(w.text));
+    if (labs.length < 5) return ex;
+    const left = labs.reduce((a, b) => (b.x0 < a.x0 ? b : a));
+    const axis = labs.filter((w) => w.x0 < left.x1).sort((a, b) => a.top - b.top); // 左端の時刻の列
+    const gaps = axis.slice(1).map((w, i) => w.top - axis[i].top).filter((d) => d > 0.1);
+    if (gaps.length < 4) return ex;
+    const ky = REF_ROW / median(gaps);
+    const guess = median(gaps) * 1.9; // 1列の幅は行の高さの約1.9倍。実際の幅は色付きセルから測る
+    const widths = ex.rects.map((r) => r.x1 - r.x0).filter((w) => w > guess * 0.6 && w < guess * 1.4);
+    const kx = REF_COL / (widths.length >= 10 ? median(widths) : guess);
+    return {
+      H: ex.H * ky,
+      rects: ex.rects.map((r) => ({ ...r, x0: r.x0 * kx, x1: r.x1 * kx, top: r.top * ky, bottom: r.bottom * ky })).filter((r) => r.x1 - r.x0 > 3 && r.bottom - r.top > 3),
+      words: ex.words.map((w) => ({ ...w, x0: w.x0 * kx, x1: w.x1 * kx, top: w.top * ky, bottom: w.bottom * ky, size: w.size * ky })),
+      vlines: ex.vlines.map((v) => ({ x: v.x * kx, top: v.top * ky, bottom: v.bottom * ky })).filter((v) => v.bottom - v.top > 20),
+    };
+  }
+
   // 1ページ=1か月分(5週×5日)の名谷シフト表を解析
   async function parseMyodani(pdfjs, data, opts = {}) {
     const doc = await pdfjs.getDocument({ data, verbosity: 0 }).promise;
-    const ex = await extract(pdfjs, await doc.getPage(1));
+    const ex = toRefScale(await extract(pdfjs, await doc.getPage(1), 2, 0.5));
     const { words, H } = ex; const rects = ex.rects.filter((r) => r.x1 - r.x0 < 40);
     const dates = words.filter((w) => /^\d{1,2}\/\d{1,2}$/.test(w.text) && w.bold && w.top < H - 20);
     const tops = [...new Set(dates.map((w) => Math.round(w.top)))].sort((a, b) => a - b);
@@ -214,7 +241,7 @@
   }
 
   const norm = (s) => { if (s == null) return ''; return s.includes(':') ? hm(tmin(s)) : hm(+s * 60); };
-  const key = (s) => s.toLowerCase().replace(/\s+/g, '');
+  const key = (s) => String(s).normalize('NFKC').toLowerCase().replace(/[\s\u200B-\u200D\uFEFF]/g, '');
   // ★ 追加: シフト表の呼び名 → 名簿の名前。クラウドの名簿に呼び名 (別名) が入っていない人用。
   // 指定した対応なので校舎を問わず名簿全体から探す (大文字小文字・空白の違いは無視)
   const NAME_MAP = { linh: 'Tran ThiNhat Linh', hamna: 'Ashfaq Hamna', monika: 'MonikaChowdhury', sadia: 'Islam Sadia' };
@@ -248,6 +275,153 @@
     return best;
   };
 
+  // ===== 名谷: Excel (.xlsx) を直接読む =====
+  // ★ 追加: セルの文字と色をそのまま読むので、PDFのように用紙サイズや縮尺の影響を受けない。戻り値は parseMyodani と同じ形。
+  // 対象は「2026年12月」「2026年SS」のような名前の表示中のシートだけ (コピー・PRE配置・シフト案などは読まない)
+  const WHEN_RE = /(\d{1,2}(?::\d{2})?)-(\d{1,2}(?::\d{2})?)/;
+  const NOTE_RE = /早退|遅刻|病欠|欠勤|半休|時間休|有休|absent/i;
+  const xlDate = (v) => (typeof v === 'number' && v > 40000 && v < 80000 ? new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 864e5) : null);
+  // セルの文字。「9-18」と入力すると Excel が 9月18日 に変えてしまうので元に戻す
+  const xlText = (v) => { const d = xlDate(v); return d ? `${d.getUTCMonth() + 1}-${d.getUTCDate()}` : v == null ? '' : String(v); };
+  const xlTime = (v) => { // 左端の時刻の列 → 分
+    if (typeof v === 'number') return v > 0 && v < 1 ? Math.round(v * 1440) : null;
+    const m = typeof v === 'string' && v.trim().match(/^(\d{1,2}):(\d{2})$/); return m ? +m[1] * 60 + +m[2] : null;
+  };
+
+  // 期間に必要なシートだけを読む (ファイルには何年分ものシートが50枚以上あり、ExcelJS で全部読むと1分近く画面が固まるため、中の XML を直接読む)
+  // pick(シート名) が true のシートだけを読む
+  async function readSheets(JSZip, data, pick) {
+    const zip = await JSZip.loadAsync(data);
+    const xml = async (p) => { const f = zip.file(p); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null; };
+    const all = (n, t) => (n ? [...n.getElementsByTagName(t)] : []), one = (n, t) => (n ? n.getElementsByTagName(t)[0] : null);
+    const book = await xml('xl/workbook.xml'), rels = await xml('xl/_rels/workbook.xml.rels');
+    const hits = all(book, 'sheet').filter((s) => !/hidden/i.test(s.getAttribute('state') || '') && pick(s.getAttribute('name').normalize('NFKC').replace(/\s/g, '').replace(/年0/, '年')));
+    if (!hits.length) return [];
+    const isBold = (n) => { const b = one(n, 'b'); return !!b && !/^(0|false)$/.test(b.getAttribute('val') || ''); };
+    const strs = all(await xml('xl/sharedStrings.xml'), 'si').map((si) => ({ v: all(si, 't').filter((t) => t.parentNode.nodeName !== 'rPh').map((t) => t.textContent).join(''), bold: all(si, 'r').some(isBold) }));
+    const st = await xml('xl/styles.xml');
+    const fonts = all(one(st, 'fonts'), 'font').map(isBold);
+    const fills = all(one(st, 'fills'), 'fill').map((f) => { const p = one(f, 'patternFill'), c = one(f, 'fgColor'), a = p && p.getAttribute('patternType') === 'solid' && c && c.getAttribute('rgb'); return a ? `#${a.slice(-6).toLowerCase()}` : ''; });
+    const styles = all(one(st, 'cellXfs'), 'xf').map((x) => ({ bold: !!fonts[+x.getAttribute('fontId')], color: fills[+x.getAttribute('fillId')] || '' }));
+    const pos = (a) => { const m = a.match(/^([A-Z]+)(\d+)$/); let c = 0; for (const ch of m[1]) c = c * 26 + ch.charCodeAt(0) - 64; return [+m[2], c]; };
+    const sheets = [];
+    for (const h of hits) {
+      const rel = all(rels, 'Relationship').find((r) => r.getAttribute('Id') === h.getAttribute('r:id'));
+      const doc = await xml('xl/' + rel.getAttribute('Target').replace(/^\/?(xl\/)?/, ''));
+      const map = new Map(), master = new Map(), merges = []; let rows = 0, cols = 0;
+      for (const c of all(doc, 'c')) {
+        const t = c.getAttribute('t'), v = one(c, 'v'), sty = styles[+(c.getAttribute('s') || 0)] || { bold: false, color: '' };
+        const o = { v: null, bold: sty.bold, color: sty.color };
+        if (t === 's' && v) { const z = strs[+v.textContent]; o.v = z.v; o.bold = o.bold || z.bold; }
+        else if (t === 'inlineStr') o.v = all(c, 't').map((x) => x.textContent).join('');
+        else if (v && t !== 'e') o.v = t === 'str' ? v.textContent : +v.textContent;
+        const at = pos(c.getAttribute('r')); map.set(at.join(), o);
+        if (o.v != null || o.color) { rows = Math.max(rows, at[0]); cols = Math.max(cols, at[1]); }
+      }
+      for (const m of all(doc, 'mergeCell')) {
+        const [a, b] = m.getAttribute('ref').split(':').map(pos); merges.push({ r0: a[0], c0: a[1], r1: b[0], c1: b[1] });
+        for (let r = a[0]; r <= b[0]; r++) for (let c = a[1]; c <= b[1]; c++) master.set(`${r},${c}`, a.join());
+      }
+      const blank = { v: null, bold: false, color: '' };
+      sheets.push({ name: h.getAttribute('name'), merges, rows, cols,
+        // 結合セル: 色は左上のセルのもの、文字は左上のセルだけが持つ
+        cell: (r, c) => { const k = `${r},${c}`, m = master.get(k), o = map.get(k) || blank; return !m || m === k ? o : { v: null, bold: false, color: (map.get(m) || blank).color }; } });
+    }
+    return sheets;
+  }
+
+  // data: .xlsx の中身 (ArrayBuffer)
+  async function parseMyodaniXlsx(JSZip, data, employees, opts) {
+    const want = new Set(); // 例: 11/16〜12/15 → 2026年11月・2026年12月
+    for (const d of [opts.start, opts.end]) { const [y, m] = d.split('-').map(Number); want.add(`${y}年${m}月`); if (m >= 7 && m <= 9) want.add(`${y}年SS`); }
+    const out = {}, used = [], iso = (d) => d.toISOString().slice(0, 10);
+    for (const ws of await readSheets(JSZip, data, (n) => want.has(n))) { // 左にあるシートほど新しい。同じ日が2つのシートにある時 (例: 11/30) は新しい方を使う
+      // 日付の見出し: 横に3列以上結合された日付 (「9-18」が日付になったセルと区別するため)
+      const days = ws.merges.filter((m) => m.r0 === m.r1 && m.c1 - m.c0 >= 2).map((m) => ({ ...m, d: xlDate(ws.cell(m.r0, m.c0).v) })).filter((m) => m.d).sort((a, b) => a.r0 - b.r0 || a.c0 - b.c0);
+      const headRows = [...new Set(days.map((m) => m.r0))];
+      for (const day of days) {
+        if (iso(day.d) < opts.start || iso(day.d) > opts.end) continue;
+        const next = headRows.find((r) => r > day.r0), endRow = Math.min(next || Infinity, day.r0 + 40), axis = [];
+        for (let r = day.r0 + 1; r < endRow; r++) { const t = xlTime(ws.cell(r, 1).v); if (t != null) axis.push({ r, t }); }
+        if (axis.length < 5) continue;
+        axis.forEach((x, i) => { x.d = i + 1 < axis.length ? axis[i + 1].t - x.t : 30; });
+        const md = `${day.d.getUTCMonth() + 1}/${day.d.getUTCDate()}`;
+        if (out[md] && Object.keys(out[md]).length) continue;
+        const info = out[md] = {};
+        for (let c = day.c0; c <= day.c1; c++) readColumn(ws, c, axis, info, employees);
+        if (Object.keys(info).length && !used.includes(ws.name)) used.push(ws.name);
+      }
+    }
+    return { parsed: out, sheets: used };
+  }
+
+  // 1列 (1日の中の1レーン) を上から読む。1列に時間帯の違う人が2人以上入ることもある
+  function readColumn(ws, c, axis, info, employees) {
+    const cells = axis.map((x) => {
+      const cell = ws.cell(x.r, c);
+      const lines = xlText(cell.v).normalize('NFKC').replace(/[~〜−–—]/g, '-').split('\n').map((l) => l.trim()).filter(Boolean);
+      return { ...x, lines, text: lines.join('').replace(/\s/g, ''), color: cell.color, bold: cell.bold };
+    });
+    const isTimeLine = (l) => /^[\d:\-?\s]+$/.test(l);
+    const known = (names) => names.length > 0 && !!matchEmp(employees, names, 'myodani', true);
+    const starts = [];
+    cells.forEach((x, i) => {
+      const names = x.lines.filter((l) => !isTimeLine(l));
+      if (!names.length || names.some((n) => SKIP_RE.test(n)) || NOTE_RE.test(x.text)) return;
+      const hasTime = [x, cells[i + 1]].some((y) => y && WHEN_RE.test(y.text) && (y === x || y.lines.every(isTimeLine)));
+      // 太字の名前。名簿にない人も、すぐ下に時間があれば拾って「名簿に一致しない人」に出す
+      if (x.bold ? (known(names) || hasTime) : (known(names) && hasTime)) starts.push({ i, names });
+    });
+    starts.forEach((s, k) => {
+      const seg = cells.slice(s.i, k + 1 < starts.length ? starts[k + 1].i : cells.length);
+      const name = s.names[s.names.length - 1];
+      const o = { names: s.names, shift: null, shiftFrom: null, off: false, igkA: 0, remark: [] };
+      const add = (t) => { if (!o.remark.includes(t)) o.remark.push(t); };
+      seg.forEach((x, j) => {
+        const t = x.text;
+        if (!t) return;
+        const m = t.match(WHEN_RE);
+        // 名前のすぐ下 (3行以内) はどの書き方でも、それより下は「14:15-18:15」のように「:」がある時間だけを見る
+        if (m && !o.shift && (j <= 3 || /\d:\d{2}-/.test(m[0]))) {
+          o.shift = [m[1], m[2]]; o.shiftFrom = 'text';
+          if (/\d\?/.test(t)) add(`時間に「?」あり ${t}(要確認)`);
+        } else if (!o.shift && j <= 3 && /\d\?/.test(t)) { add(`時間未定 ${t}(要確認)`); o.tbd = true; }
+        else if (!o.shift && j <= 3 && /^\d{1,2}:\d{2}-$/.test(t)) { o.shift = [t.slice(0, -1), null]; o.shiftFrom = 'text'; add('終了時刻なし(要確認)'); }
+        if (/^off$/i.test(t) && j <= 3) o.off = true;
+        else if (/^off\?$/i.test(t)) add('OFF?(要確認)');
+        else if (/^AMoff$/i.test(t)) add('AM off(午前休)');
+        else if (/^PMoff$/i.test(t)) add('PM off(午後休)');
+        else if (/^\d+Hoff$/i.test(t)) add(t);
+        else if (/確認中/.test(t)) { add('確認中(要確認)'); if (!o.shift) o.tbd = true; }
+        else if (NOTE_RE.test(t) && t.length <= 12 && !(k + 1 < starts.length && s.i + j === starts[k + 1].i - 1)) add(t.replace(/^・/, ''));
+      });
+      const above = s.i > 0 ? cells[s.i - 1].text : ''; // 名前のすぐ上のメモ (例: 12/4 Mozelle の上の「病欠」)
+      if (NOTE_RE.test(above) && above.length <= 12) add(above.replace(/^・/, ''));
+      // 時間が名前のすぐ上に書いてある場合 (例: 10/23 吉野 Mao「16:30-18:30」)。その時間が上の人のものでない時だけ使う
+      const am = above.match(WHEN_RE);
+      if (!o.shift && !o.off && !o.tbd && am && !(k > 0 && starts[k - 1].i >= s.i - 2)) { o.shift = [am[1], am[2]]; o.shiftFrom = 'above'; }
+      const absent = o.remark.some((r) => /病欠|欠勤|absent/i.test(r));
+      if (!o.shift && !o.off && !o.tbd && !absent) {
+        const on = seg.filter((x) => x.color && x.color !== '#ffffff' && !isGrey(x.color)); // グレーは休みの印
+        if (on.length) { o.shift = [hm(on[0].t), hm(on[on.length - 1].t + on[on.length - 1].d)]; o.shiftFrom = 'color'; }
+        else if (!o.remark.some((r) => r.includes('要確認'))) add('時間の記載なし(要確認)');
+      }
+      if (IGKA_OK.has(name)) o.igkA = seg.filter((x) => x.color === MAGENTA).reduce((a, x) => a + x.d, 0) / 60;
+      if (BOTH_CAMPUS.has(name)) o.campus = '名谷';
+      const p = info[name];
+      if (!p) { info[name] = o; return; }
+      // 同じ日に同じ人が2か所ある時: 片方だけ時間があればそれを使い、両方にあれば全体の範囲にして確認してもらう
+      const both = p.shift && o.shift, keep = o.shift && !p.shift ? o : p, rest = keep === o ? p : o;
+      if (both && p.shift[1] && o.shift[1]) {
+        const mins = [...p.shift, ...o.shift].map((x) => tmin(norm(x)));
+        keep.shift = [hm(Math.min(...mins)), hm(Math.max(...mins))]; keep.remark.push('同じ日に2か所あり(要確認)');
+      }
+      keep.igkA = p.igkA + o.igkA;
+      keep.remark = [...new Set([...keep.remark, ...rest.remark])].filter((r) => !(keep.shift && r === '時間の記載なし(要確認)'));
+      info[name] = keep;
+    });
+  }
+
   // opts: { start:'YYYY-MM-DD', end:'YYYY-MM-DD', campus:'myodani'|'rokko' } — 範囲(給与期間 16日〜翌15日)外の日は除外
   function toEntries(parsed, employees, opts) {
     const entries = [], unmatched = []; let outOfRange = 0;
@@ -260,23 +434,131 @@
         if (o.names.some((n) => RETIRED.has(String(n).toLowerCase()))) continue;
         const both = !!o.campus || BOTH_CAMPUS.has(o.names[o.names.length - 1]);
         const emp = matchEmp(employees, o.names, opts.campus, both);
-        if (!emp) { unmatched.push({ date, name: o.names.join(' ') }); continue; }
+        if (!emp) { const other = matchEmp(employees, o.names, opts.campus === 'rokko' ? 'myodani' : 'rokko'); unmatched.push({ date, name: o.names.join(' ') + (other ? `（${other.location === 'rokko' ? '六甲' : '名谷'}の${other.name}さん。${other.location === 'rokko' ? '六甲' : '名谷'}の表を使います）` : '') }); continue; }
         if (o.otherCampus) continue; // 別校舎の表に載っている日は、その校舎のPDFを優先
         const remark = [...o.remark]; if (o.off) remark.unshift('Off(休み)');
         if (o.campus) remark.unshift(`${o.campus}校勤務`);
         if (o.drive && o.drive.length) remark.push(o.drive.join(' / '));
-        entries.push({ empId: emp.id, empName: emp.name, date, shiftStart: o.shift ? norm(o.shift[0]) : '', shiftEnd: o.shift && o.shift[1] ? norm(o.shift[1]) : '',
-          igkAHours: emp.type === 'full' ? null : o.igkA, driveMins: o.driveMins || 0, remark: remark.join(' / '), off: o.off, src: opts.campus,
+        // ★ 追加: 「09:15-09:15」「59:30-18:00」のようなおかしい時間は、プレビューで黄色にして確認してもらう
+        if (o.shift && o.shift[1]) { const a = tmin(norm(o.shift[0])), b = tmin(norm(o.shift[1])); if (!(a < b && b <= 24 * 60)) remark.push('時間がおかしい(要確認)'); }
+        const restA = opts.campus === 'rokko' && isRestA(emp);
+        if (restA) o.igkA = o.shift && o.shift[1] ? Math.max(0, Math.round((tmin(norm(o.shift[1])) - tmin(norm(o.shift[0])) - (o.wfh || 0) * 60) / 60 * 100) / 100) : 0;
+        entries.push({ empId: emp.id, empName: emp.name, date, ...(restA ? { igkBHours: o.wfh || 0 } : {}), shiftStart: o.shift ? norm(o.shift[0]) : '', shiftEnd: o.shift && o.shift[1] ? norm(o.shift[1]) : '',
+          // 運転手 (Taka・Mikuma) に IGKA はない (運転と IGKB だけ)。色が TOE などでも 0 にし、前に入った IGKA も取り込み直せば消える
+          igkAHours: emp.type === 'full' ? null : emp.type === 'driver' ? 0 : o.igkA, driveMins: o.driveMins || 0, remark: remark.join(' / '), off: o.off, src: opts.campus,
           estimated: o.shiftFrom === 'color' }); // 備考には書かず、プレビューの黄色表示だけに使う
       }
     }
-    return { entries, unmatched, outOfRange };
+    // 色だけで文字がなく、取り込まなかったマス (期間内・名簿にいる人だけ)
+    const skipped = (opts.skipped || []).flatMap((k) => {
+      const [mo, da] = k.md.split('/').map(Number), emp = matchEmp(employees, [k.name], opts.campus, BOTH_CAMPUS.has(k.name));
+      return pickYear(mo, da, opts.start, opts.end) == null || !emp ? [] : [{ ...k, empName: emp.name }];
+    });
+    return { entries, unmatched, outOfRange, skipped };
   }
 
   // ===== 六甲: 1日ずつ縦に並ぶ表 (列=人, 行=時間) =====
   const RK_NAMES = ['Toshi', 'Minori', 'Mikuma', 'Taka', 'Koukei', 'Kim', 'Nathan', 'Afrin', 'Henry', 'Gio', 'Mariko'];
   const RK_IGKA = new Set(['#a4f0fb', '#fba4d1', '#00b0f0']); // 水色(TOE/Activity)・ピンク(Kids)・空色(個別)
   const isGrey = (c) => /^#([0-9a-f]{2})\1\1$/.test(c);
+  const RK_DRIVERS = new Set(['Mikuma', 'Taka']);
+  // ★ 六甲の Mariko (沼田真里子) だけの決まり: 在宅 (Work from home) の時間だけ IGKB、ほかは色に関係なくすべて IGKA
+  const isRestA = (emp) => emp.type === 'part' && (emp.id === 'r11' || emp.name.replace(/\s/g, '') === '沼田真里子');
+  // ★ 追加: 1人・1日分のマスからシフト時間・IGKA・運転・備考を出す (PDF と Excel で共通)
+  // cells: [{ t: 開始(分), d: 長さ(分), color: 色 ('' = なし), text }]
+  function rokkoPerson(name, cells, skipped) {
+    const o = { names: [name], shift: null, shiftFrom: null, off: false, igkA: 0, remark: [], drive: [], driveMins: 0 };
+    cells = [...cells].sort((a, b) => a.t - b.t);
+    // 縦に続く同じ色のマスを1つのかたまりにする
+    let runs = [];
+    cells.filter((c) => c.color && c.color !== '#ffffff' && !isGrey(c.color)).forEach((c) => {
+      const p = runs[runs.length - 1];
+      if (p && p.color === c.color && p.end === c.t) { p.cells.push(c); p.end += c.d; } else runs.push({ color: c.color, start: c.t, end: c.t + c.d, cells: [c] });
+    });
+    const hasText = (r) => r.cells.some((c) => c.text);
+    const drop = (r) => { runs = runs.filter((x) => x !== r); skipped.push({ name, from: hm(r.start), to: hm(r.end) }); };
+    // 色だけが残っているマスは取り込まない (プレビューに「色だけのマス」として出す):
+    //  ・空色 (個別レッスン) は必ずレッスン名が入る。名前がないのは、月曜 18:00〜 のように横一列に塗られているだけの人
+    runs.filter((r) => r.color === '#00b0f0' && !hasText(r)).forEach(drop);
+    //  ・運転手ではない人の、勤務の前後についた文字のない黄色 (送迎の色)
+    if (!RK_DRIVERS.has(name)) for (const r of [runs[0], runs[runs.length - 1]]) if (r && runs.length > 1 && runs.includes(r) && r.color === '#ffd965' && !hasText(r)) drop(r);
+    //  ・その日に文字のない色が1マス (30分) あるだけの人 (休みになった人のマスの消し忘れ。例: 12/11 の Henry)。1時間以上あれば本当の勤務として読む
+    if (runs.length && !runs.some(hasText) && runs.reduce((a, r) => a + r.end - r.start, 0) <= 30) [...runs].forEach(drop);
+    // 「Myodani」しかない日は名谷の表を使う。六甲での勤務もある日 (例: 12/11 午前だけ名谷) は、1日を通した時間にする
+    const isMyo = (r) => r.cells.some((c) => /^Myodani$/i.test(c.text.trim()));
+    if (runs.some(isMyo) && runs.every(isMyo)) o.otherCampus = true;
+    if (runs.length) {
+      const first = runs[0], last = runs[runs.length - 1], c0 = first.cells[0], c1 = last.cells[last.cells.length - 1];
+      const only = (c) => (/^\d{1,2}:\d{2}$/.test(c.text.trim()) ? tmin(c.text.trim()) : null);
+      // 最初・最後のマスに時刻だけ書いてあれば、それが実際の開始・終了 (例: 15:30 のマスに 15:45 / 18:00 のマスに 18:45)。「(~19:50)」も終了時刻
+      const a = only(c0), b = only(c1), till = last.cells.map((c) => c.text.match(/[(（]\s*[~〜～-]\s*(\d{1,2}:\d{2})/)).filter(Boolean).pop();
+      if (a != null && a >= c0.t && a < c0.t + c0.d) first.start = a;
+      if (till && tmin(till[1]) > last.start) last.end = tmin(till[1]);
+      else if (b != null && c1 !== c0 && b > c1.t && b <= c1.t + 60) last.end = b;
+      o.shift = [hm(first.start), hm(last.end)]; o.shiftFrom = 'grid'; // 六甲は色のマスが時間そのものなので「推定」にはしない
+      o.igkA = Math.round(runs.filter((r) => RK_IGKA.has(r.color)).reduce((m, r) => m + r.end - r.start, 0) / 60 * 100) / 100;
+    }
+    // 在宅 (Work from home) の時間: 書いてあるマスから、同じかたまりの中で次の文字が出るまで
+    let wfh = 0;
+    runs.forEach((r) => { let on = false; r.cells.forEach((c) => { const t = c.text.trim(); if (t && !/^\d{1,2}:\d{2}$/.test(t)) on = /work\s*from\s*home|在宅/i.test(t); if (on) wfh += c.d; }); });
+    o.wfh = wfh / 60;
+    const joined = cells.map((c) => c.text).filter(Boolean).join(' ');
+    const re = /(\d{1,2}:\d{2})\s*(乗車|下車|返却|到着)/g; let m, st = null;
+    while ((m = re.exec(joined))) { if (m[2] === '乗車') st = m[1]; else if (st) { o.drive.push(`${st}-${m[1]}`); o.driveMins += tmin(m[1]) - tmin(st); st = null; } }
+    cells.forEach((c) => { const t = c.text.replace(/\s+/g, ' ').trim(); if (/遅刻|残業|早退|代講|work from home|忘れ物/i.test(t) && !o.remark.includes(t)) o.remark.push(t); });
+    return o.shift || o.remark.length ? o : null;
+  }
+
+  // ★ 追加: 六甲のシフト表 (Excel)。1日ずつ縦に並び、A列 = 日付・時刻、B列から右 = 人
+  async function parseRokkoXlsx(JSZip, data, opts) {
+    const out = {}, used = [], skipped = [], badDays = [];
+    for (const ws of await readSheets(JSZip, data, () => true)) {
+      const base = {}; let sec = null; const secs = [];
+      const textAt = (r, c) => { const v = ws.cell(r, c).v; return typeof v === 'number' ? (v > 0 && v < 1 ? hm(Math.round(v * 1440)) : '') : String(v == null ? '' : v).normalize('NFKC').trim(); };
+      for (let r = 1; r <= ws.rows; r++) {
+        const a = ws.cell(r, 1).v, t = xlTime(a), heads = [];
+        for (let c = 2; c <= ws.cols; c++) if (t == null && textAt(r, c)) heads.push([c, textAt(r, c)]);
+        const isHead = heads.filter(([, v]) => RK_NAMES.includes(v)).length >= 3;
+        const m = typeof a === 'string' && a.normalize('NFKC').match(/(\d{1,2})月\s*(\d{1,2})日\s*(?:\(([日月火水木金土])\))?/);
+        if (m) secs.push(sec = { md: `${+m[1]}/${+m[2]}`, dow: m[3], label: m[0], names: { ...base }, rows: [] });
+        if (isHead && !sec) heads.forEach(([c, v]) => { base[c] = v; }); // 1行目の名前
+        // その日の名前の行 (最初の時刻より上)。1人だけ次の行にずれていることもある (例: 12/2 の 金先生)
+        else if (sec && !sec.rows.length) heads.forEach(([c, v]) => { if (isHead || !sec.names[c] || sec.names[c] === v) sec.names[c] = v; });
+        if (sec && t != null && (!sec.rows.length || t > sec.rows[sec.rows.length - 1].t)) sec.rows.push({ r, t });
+      }
+      for (const s of secs) {
+        if (s.rows.length < 5) continue;
+        const [mo, da] = s.md.split('/').map(Number), y = pickYear(mo, da, opts.start, opts.end);
+        if (y != null && s.dow && '日月火水木金土'[new Date(y, mo - 1, da).getDay()] !== s.dow) badDays.push(s.label);
+        const rows = s.rows.map((x, i) => ({ ...x, d: i + 1 < s.rows.length ? s.rows[i + 1].t - x.t : 30 }));
+        const day = out[s.md] = out[s.md] || {};
+        for (const [c, name] of Object.entries(s.names)) {
+          if (name === 'Toshi' || day[name]) continue;
+          const skip = [], o = rokkoPerson(name, rows.map((x) => ({ t: x.t, d: x.d, color: ws.cell(x.r, +c).color, text: textAt(x.r, +c) })), skip);
+          if (o) day[name] = o;
+          skip.forEach((k) => skipped.push({ md: s.md, ...k }));
+        }
+        if (!used.includes(ws.name)) used.push(ws.name);
+      }
+    }
+    return { parsed: out, sheets: used, skipped, warning: badDays.length ? `日付と曜日が合いません (${badDays.slice(0, 3).join('、')})。別の年のシフト表ではないか確認してください` : '' };
+  }
+
+  // ★ 追加: .xlsx の名谷・六甲を自動判別して読む
+  async function parseXlsx(JSZip, data, employees, opts) {
+    let isMyodani = false;
+    await readSheets(JSZip, data, (n) => { if (/^\d{4}年(\d{1,2}月|SS)/.test(n)) isMyodani = true; return false; }); // シート名だけ見る
+    if (isMyodani) {
+      const x = await parseMyodaniXlsx(JSZip, data, employees, opts);
+      if (!x.sheets.length) throw new Error(`${opts.start} 〜 ${opts.end} の名谷シフトが見つかりません（「2026年12月」のような名前のシートを読みます）`);
+      return { type: 'myodani', campus: 'myodani', parsed: x.parsed, skipped: [], warning: '' };
+    }
+    const x = await parseRokkoXlsx(JSZip, data, opts), mds = Object.keys(x.parsed);
+    if (!mds.length) throw new Error('シフト表として読めません（名谷は「2026年12月」のような名前のシート、六甲は「11月16日(月)」のような日付の見出しがある Excel を選んでください）');
+    if (!mds.some((md) => pickYear(...md.split('/').map(Number), opts.start, opts.end) != null)) throw new Error(`六甲の ${mds[0]} 〜 ${mds[mds.length - 1]} のシフト表です。対象期間 ${opts.start} 〜 ${opts.end} の日がありません`);
+    return { type: 'rokko', campus: 'rokko', parsed: x.parsed, skipped: x.skipped, warning: x.warning };
+  }
+
   async function parseRokko(pdfjs, data, opts = {}) {
     const doc = await pdfjs.getDocument({ data, verbosity:0 }).promise;
     // ★ 修正: 1日分の表が2ページにまたがることがある (例: 10/20 は 16:30 まで前のページ、17:00 から次のページ)。
@@ -314,10 +596,11 @@
           // 文字は1文字ずつ分割されるため、同じ行を連結して復元する
           const lm = {};
           words.filter((w) => (w.x0 + w.x1) / 2 > col.a && (w.x0 + w.x1) / 2 < col.b && w.top >= labs[0].top - 3 && w.top < sc.y1).forEach((w) => { const k = Math.round(w.top / 3); (lm[k] = lm[k] || []).push(w); });
-          const lines = Object.values(lm).map((ws) => { ws.sort((p, q) => p.x0 - q.x0); return { text: ws.map((w) => w.text).join(''), top: ws[0].top }; }).sort((p, q) => p.top - q.top);
-          const p = day[col.name] = day[col.name] || { rows: [], lines: [], otherCampus: false };
+          const lines = Object.values(lm).map((ws) => { ws.sort((p, q) => p.x0 - q.x0); return { text: ws.map((w) => w.text).join(''), top: ws[0].top, mid: (ws[0].top + ws[0].bottom) / 2 }; }).sort((p, q) => p.top - q.top);
+          const p = day[col.name] = day[col.name] || { rows: [], lines: [] };
           rs.forEach((r) => cover(r).forEach((x) => p.rows.push({ ...x, color: r.color })));
-          lines.forEach((l) => { p.lines.push(l.text); if (/^Myodani$/i.test(l.text) && l.top > sc.y0 + 5) p.otherCampus = true; });
+          // 文字は一番近い時刻の行のものとする (日付と同じ高さの名前の行は除く)
+          lines.filter((l) => l.top > sc.y0 + 5).forEach((l) => { const x = rows.reduce((a, b) => (Math.abs(b.yc - l.mid) < Math.abs(a.yc - l.mid) ? b : a)); p.lines.push({ t: x.t, d: x.d, text: l.text }); });
         }
       }
     }
@@ -326,17 +609,12 @@
     for (const [dk, people] of Object.entries(acc)) {
       const day = out[dk] = {};
       for (const [name, p] of Object.entries(people)) {
-        const o = { names: [name], shift: null, shiftFrom: null, off: false, igkA: 0, remark: [], drive: [], driveMins: 0 };
-        if (p.rows.length) {
-          o.shift = [hm(Math.min(...p.rows.map((x) => x.t))), hm(Math.max(...p.rows.map((x) => x.t + x.d)))]; o.shiftFrom = 'color';
-          const seen = new Set(); p.rows.forEach((x) => { if (RK_IGKA.has(x.color) && !seen.has(x.t)) { seen.add(x.t); o.igkA += x.d / 60; } });
-        }
-        const joined = p.lines.join(' ');
-        const re = /(\d{1,2}:\d{2})\s*(乗車|下車|返却|到着)/g; let m, st = null;
-        while ((m = re.exec(joined))) { if (m[2] === '乗車') st = m[1]; else if (st) { o.drive.push(`${st}-${m[1]}`); o.driveMins += tmin(m[1]) - tmin(st); st = null; } }
-        p.lines.forEach((t) => { if (/遅刻|残業|早退|代講|work from home|忘れ物/i.test(t) && !o.remark.includes(t)) o.remark.push(t); });
-        if (p.otherCampus) o.otherCampus = true;
-        if (p.rows.length || o.remark.length) day[name] = o;
+        const cells = new Map(), at = (x) => { if (!cells.has(x.t)) cells.set(x.t, { t: x.t, d: x.d, color: '', text: '' }); return cells.get(x.t); };
+        p.rows.forEach((x) => { at(x).color = x.color; });
+        p.lines.forEach((x) => { const c = at(x); c.text = c.text ? `${c.text} ${x.text}` : x.text; });
+        const skip = [], o = rokkoPerson(name, [...cells.values()], skip);
+        if (o) day[name] = o;
+        if (opts.skipped) skip.forEach((k) => opts.skipped.push({ md: dk, ...k }));
       }
     }
     return out;
@@ -348,16 +626,17 @@
     const text = tc.items.map((t) => t.str).join(' ');
     // ★ 修正: 六甲校判定前の空白除去で誤判定防止
     const cleanText = text.replace(/\s+/g, '');
-    if (/Toshi/i.test(cleanText) && /Minori/i.test(cleanText)) return { type: 'rokko', campus: 'rokko', parsed: await parseRokko(pdfjs, data, opts) };
+    if (/Toshi/i.test(cleanText) && /Minori/i.test(cleanText)) { const skipped = []; return { type: 'rokko', campus: 'rokko', parsed: await parseRokko(pdfjs, data, { ...opts, skipped }), skipped }; }
     // ★ 追加: 文字が読めないPDF (「Adobe PDF」プリンターで印刷したもの等) は「名谷・0件」で終わらせず、理由を出す
     const timeLabels = tc.items.filter((t) => /^\d{1,2}:\d{2}$/.test((t.str || '').normalize('NFKC').trim())).length;
     if (timeLabels < 5) throw new Error('PDFの文字が読み取れません。スプレッドシートの「ファイル → ダウンロード → PDF」で保存し直してください（「Adobe PDF」で印刷したPDFは読めません）');
-    return { type: 'myodani', campus: 'myodani', parsed: await parseMyodani(pdfjs, data, opts) };
+    return { type: 'myodani', campus: 'myodani', parsed: await parseMyodani(pdfjs, data, opts),
+      warning: doc.numPages > 1 ? `PDFが${doc.numPages}ページあります。名谷は1ページ目しか読めません。Excel (.xlsx) を選ぶか、「ページに合わせる」で1ページにして保存してください` : '' };
   }
 
   // Babel に変換されないよう、動的 import は Function 経由で実行する
   root.__dynImport = (u) => new Function('u', 'return import(u)')(u);
-  root.ShiftPdfImport = { parseAny, parseMyodani, parseRokko, toEntries };
+  root.ShiftPdfImport = { parseAny, parseMyodani, parseMyodaniXlsx, parseRokko, parseRokkoXlsx, parseXlsx, toEntries };
 })(typeof window !== 'undefined' ? window : globalThis);
 
     </script>
@@ -422,6 +701,9 @@
         const isHoliday = (dateStr) => [0, 6].includes(dayjs(dateStr).day()) || HOLIDAYS.includes(dateStr);
 
         const padNum = (num) => String(num).padStart(3, '0');
+
+        // ★ 追加: 名前の照合用。全角半角・大文字小文字・空白の違いをなくす
+        const nameKey = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s\u200B-\u200D\uFEFF]/g, '');
 
         const calculateMinutes = (start, end) => {
             if (!start || !end) return 0;
@@ -489,6 +771,17 @@
             return next;
         };
 
+        // ★ 追加: IGKA / IGKB の分け方 (画面と Excel 出力で共通)
+        // ・ふつう: IGKA = 入力された時間、IGKB = 残り
+        // ・igkBHours がある日 (六甲の Mariko をシフト表から取り込んだ日): 在宅の時間だけ IGKB、残りは打刻の端数も含めて IGKA。在宅だけの日は全部 IGKB
+        //   IGKA を手で直すとこの目印が消えて、ふつうの計算に戻る。目印のない過去の月の数字は変わらない
+        const splitIgk = (d, workHours, hasData) => {
+            const a = hasData ? (parseFloat(d.igkAHours) || 0) : 0;
+            if (!hasData || d.igkBHours == null) return { a, b: Math.max(0, workHours - a), auto: false };
+            const b = d.igkBHours > 0 && !(a > 0) ? workHours : Math.min(d.igkBHours, workHours);
+            return { a: workHours - b, b, auto: true };
+        };
+
         // ★ 修正: シフト表を取り込み直したら、同じ人・同じ日は新しい内容で置き換える (以前は空欄や 0 だと古い値が残り、備考は足されていくだけだった)
         // ・シフト時間 / IGKA: 新しい内容どおり (空欄・0 なら消す)。正社員は IGKA を出さない (null) ので触らない
         // ・駕駛時間: 交通費データや手入力からも入るため、シフト表に書いてある時だけ上書きし、無くても消さない
@@ -503,6 +796,7 @@
                 if (en.shiftStart) d.shiftStart = en.shiftStart; else delete d.shiftStart;
                 if (en.shiftEnd) d.shiftEnd = en.shiftEnd; else delete d.shiftEnd;
                 if (en.igkAHours != null) { if (en.igkAHours > 0) d.igkAHours = en.igkAHours; else delete d.igkAHours; }
+                if (en.igkBHours != null) d.igkBHours = en.igkBHours; else delete d.igkBHours;
                 if (en.driveMins > 0) d.driveMins = en.driveMins;
                 const oldParts = typeof d.importRemark === 'string' ? d.importRemark.split(' / ') : SHIFT_IMPORT_FLAGS;
                 const newParts = en.remark ? en.remark.split(' / ') : [];
@@ -723,12 +1017,15 @@
                                     // ★ 修正: 打刻がない日 (休み・欠勤) の IGKA は集計しない
                                     let igkA = hasData ? (parseFloat(dayData.igkAHours) || 0) : 0;
                                     let igkB = 0;
+                                    let igkAShown = dayData.igkAHours;
 
                                     if (employee.type === 'driver') {
                                         igkB = Math.max(0, workHours - (drive / 60));
                                         totalDrive += drive;
                                     } else if (employee.type === 'part') {
-                                        igkB = Math.max(0, workHours - igkA);
+                                        const sp = splitIgk(dayData, workHours, hasData);
+                                        igkA = sp.a; igkB = sp.b;
+                                        if (sp.auto) igkAShown = Math.round(igkA * 100) / 100;
                                     }
                                     totalIgkA += igkA;
                                     totalIgkB += igkB;
@@ -794,8 +1091,8 @@
                                             </>}
                                             {employee.type === 'part' && <>
                                                 <td className="border border-gray-200 p-0.5 text-center align-middle">
-                                                    <input disabled={isLocked || !localEditable} className="w-12 text-center border border-gray-200 outline-none rounded bg-transparent py-0.5 text-blue-700" value={dayData.igkAHours || ''} onChange={e=>handleInput(date,'igkAHours',e.target.value)} />
-                                                    {dayData.igkAHours > 0 && <div className="text-[9px] text-blue-600 mt-0.5">{formatVerboseHours(dayData.igkAHours)}</div>}
+                                                    <input disabled={isLocked || !localEditable} className="w-12 text-center border border-gray-200 outline-none rounded bg-transparent py-0.5 text-blue-700" value={igkAShown || ''} onChange={e=>handleInput(date,'igkAHours',e.target.value)} />
+                                                    {igkAShown > 0 && <div className="text-[9px] text-blue-600 mt-0.5">{formatVerboseHours(igkAShown)}</div>}
                                                     {igkaWithoutPunch && <div className="text-[9px] text-red-500 font-bold">打刻なし・未計上</div>}
                                                 </td>
                                                 <td className="border border-gray-200 p-1 text-center font-bold text-blue-800 align-middle whitespace-normal">{igkB > 0 ? formatVerboseHours(igkB) : ''}</td>
@@ -985,6 +1282,7 @@
             const [newEmpName, setNewEmpName] = useState('');
             const [newEmpType, setNewEmpType] = useState('part');
             const [newEmpLoc, setNewEmpLoc] = useState('rokko');
+            const [aliasInput, setAliasInput] = useState({}); // 名簿編集の「別名を追加」欄 { empId: 入力中の文字 }
 
             const addLog = (msg, type = 'info') => setLogs(prev => [`[${dayjs().format('HH:mm:ss')}] ${msg}`, ...prev]);
 
@@ -1075,6 +1373,7 @@
                     else newData[empId][date] = { ...newData[empId][date] };
 
                     newData[empId][date][field] = val;
+                    if (field === 'igkAHours') delete newData[empId][date].igkBHours; // 手で直した値を優先する (splitIgk)
 
                     if (field === 'remark') {
                         const emp = employees.find(e => e.id === empId);
@@ -1093,39 +1392,50 @@
 const [shiftPreview, setShiftPreview] = useState(null); // { entries, unmatched, outOfRange, files, start, end }
 const [shiftBusy, setShiftBusy] = useState(false);
 
-// 名谷・六甲のシフトPDFを「複数まとめて」選択できます。毎回アップロードして使う運用向けです。
+// 名谷のシフト表 (Excel / PDF) と六甲のシフトPDFを「複数まとめて」選択できます。毎回アップロードして使う運用向けです。
 // 集計期間は画面上の「期間設定」(支給月から自動: 前月16日〜当月15日) を使い、期間外の日は取り込みません。
 const handleShiftPdf = async (e) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
     setShiftBusy(true);
     try {
+        const isXlsx = (f) => /\.xlsx$/i.test(f.name);
         // PDFの色・座標を読むため、このときだけ pdf.js 6.x を読み込む (既存の 3.11 は有休PDFにそのまま使用)
-        const pdfjs = await window.__dynImport('https://cdn.jsdelivr.net/npm/pdfjs-dist@6.2.108/build/pdf.min.mjs');
-        pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.2.108/build/pdf.worker.min.mjs';
-        const merged = new Map(), unmatched = [], used = [], failed = [];
+        let pdfjs = null;
+        if (files.some(f => !isXlsx(f))) {
+            pdfjs = await window.__dynImport('https://cdn.jsdelivr.net/npm/pdfjs-dist@6.2.108/build/pdf.min.mjs');
+            pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.2.108/build/pdf.worker.min.mjs';
+        }
+        const merged = new Map(), unmatched = [], used = [], failed = [], skipped = [];
         let outOfRange = 0;
         for (const file of files) {
             try {
-                const data = new Uint8Array(await file.arrayBuffer());
-                const r = await window.ShiftPdfImport.parseAny(pdfjs, data, { campus: '名谷' });
-                const t = window.ShiftPdfImport.toEntries(r.parsed, employees, { start: batchStart, end: batchEnd, campus: r.campus });
+                let r;
+                if (isXlsx(file)) {
+                    // ★ 追加: スプレッドシートを Excel でダウンロードしたものは、PDFにせずそのまま読む (名谷・六甲は自動判別)
+                    r = await window.ShiftPdfImport.parseXlsx(JSZip, await file.arrayBuffer(), employees, { start: batchStart, end: batchEnd });
+                } else {
+                    r = await window.ShiftPdfImport.parseAny(pdfjs, new Uint8Array(await file.arrayBuffer()), { campus: '名谷' });
+                }
+                if (r.warning) failed.push({ name: file.name, msg: r.warning });
+                const t = window.ShiftPdfImport.toEntries(r.parsed, employees, { start: batchStart, end: batchEnd, campus: r.campus, skipped: r.skipped });
                 t.entries.forEach(en => merged.set(`${en.empId}_${en.date}`, en)); // 同じ人・同じ日が重複したら後のファイルを採用
                 unmatched.push(...t.unmatched);
                 outOfRange += t.outOfRange;
+                skipped.push(...t.skipped);
                 used.push(`${file.name} (${r.type === 'rokko' ? '六甲' : '名谷'}・${t.entries.length}件)`);
             } catch (err) {
-                addLog(`[シフトPDF] ${file.name} の解析に失敗: ${err.message}`, 'error');
+                addLog(`[シフト表] ${file.name} の解析に失敗: ${err.message}`, 'error');
                 failed.push({ name: file.name, msg: err.message });
             }
         }
         const entries = [...merged.values()].sort((a, b) => a.date.localeCompare(b.date) || a.empName.localeCompare(b.empName));
         // ★ 追加: 読めなかったファイルはプレビューに赤字で出す (同じ理由はまとめて1行)
         const errors = [...new Set(failed.map(f => f.msg))].map(msg => `✕ ${failed.filter(f => f.msg === msg).map(f => f.name).join('、')}：${msg}`);
-        setShiftPreview({ entries, unmatched, outOfRange, files: used, errors, start: batchStart, end: batchEnd });
-        addLog(`[シフトPDF] ${files.length}ファイル / ${entries.length}件を解析しました。プレビューで確認してください。`, 'info');
+        setShiftPreview({ entries, unmatched, outOfRange, skipped, files: used, errors, start: batchStart, end: batchEnd });
+        addLog(`[シフト表] ${files.length}ファイル / ${entries.length}件を解析しました。プレビューで確認してください。`, 'info');
     } catch (err) {
-        addLog(`[シフトPDF] エラー: ${err.message}`, 'error');
+        addLog(`[シフト表] エラー: ${err.message}`, 'error');
     }
     setShiftBusy(false);
     e.target.value = null; // 同じファイルを再度選べるようにする
@@ -1134,7 +1444,7 @@ const handleShiftPdf = async (e) => {
 const applyShiftPreview = () => {
     if (!shiftPreview) return;
     setAttendanceData(prev => applyShiftEntries(prev, shiftPreview.entries));
-    addLog(`[シフトPDF] ${shiftPreview.entries.length}件を適用しました。`, 'success');
+    addLog(`[シフト表] ${shiftPreview.entries.length}件を適用しました。`, 'success');
     setShiftPreview(null);
 };
 
@@ -1478,7 +1788,8 @@ const exportLeavePdfs = async () => {
                                 igkB = Math.max(0, workHours - (drive / 60));
                                 totalDrive += drive;
                             } else if (emp.type === 'part') {
-                                igkB = Math.max(0, workHours - igkA);
+                                const sp = splitIgk(d, workHours, hasData);
+                                igkA = sp.a; igkB = sp.b;
                             }
                             totalIgkA += igkA;
                             totalIgkB += igkB;
@@ -1637,11 +1948,13 @@ const exportLeavePdfs = async () => {
                 const newData = JSON.parse(JSON.stringify(attendanceData));
                 const normTime = (t) => { const [h, m] = t.split(':'); return `${h.padStart(2, '0')}:${m}`; };
                 // ★ 修正: 名前の照合を厳しくする — 完全一致を優先し、部分一致は 2 文字以上の別名のみ
-                const findEmp = (name) => {
-                    const keysOf = (e) => [e.name, ...(e.aliases || [])].map(a => a.replace(/\s+/g, ''));
+                // ★ 修正: 大文字小文字・全角半角・空白の違いを無視して照合する (別名は名簿編集で追加できる)
+                const findEmp = (raw) => {
+                    const name = nameKey(raw), keysOf = (e) => [e.name, ...(e.aliases || [])].map(nameKey).filter(Boolean);
                     return employees.find(e => keysOf(e).includes(name))
                         || employees.find(e => keysOf(e).some(n => n.length >= 2 && name.length >= 2 && (n.includes(name) || name.includes(n))));
                 };
+                const unknownNames = new Set(); // 名簿に見つからなかった打刻の名前
 
                 for (let i = 0; i < lines.length; i++) {
                     const line = lines[i];
@@ -1654,6 +1967,7 @@ const exportLeavePdfs = async () => {
                             const timeMatch = lines[i+1].match(/(\d{4}\/\d{1,2}\/\d{1,2})\s+(\d{1,2}:\d{2})/);
                             if (timeMatch && currentName) {
                                 const emp = findEmp(currentName);
+                                if (!emp) unknownNames.add(currentName);
                                 if (emp) {
                                     const dateKey = dayjs(timeMatch[1].replace(/\//g, '-')).format('YYYY/MM/DD');
                                     const t = normTime(timeMatch[2]);
@@ -1679,7 +1993,11 @@ const exportLeavePdfs = async () => {
 
                 setAttendanceData(newData);
                 addLog(`打刻解析完了: ${parsedCount}件反映${dupCount ? ` / 重複 ${dupCount}件スキップ` : ''} (複数回打刻対応)`, 'success');
-                setTimecardText('');
+                if (unknownNames.size) {
+                    // ★ 追加: 見つからない人の打刻が、何も言わずに消えないようにする
+                    addLog(`打刻エラー: 名簿にない名前 ${[...unknownNames].join(' / ')}`, 'error');
+                    alert(`次の名前は名簿に見つからないため、打刻を取り込んでいません。\n\n${[...unknownNames].join('\n')}\n\n「名簿編集」の別名にこの名前を追加してから、もう一度「テキスト解析」を押してください。`);
+                } else setTimecardText('');
             };
 
             const processTransportAndDriverData = (grid2D, localEmps, newData, resIdsSet = new Set(), sessionTracker = { trans: new Set(), drive: new Set() }) => {
@@ -1934,7 +2252,7 @@ const exportLeavePdfs = async () => {
                         next[empId][dStr] = { ...(next[empId][dStr] || {}) };
                         if (globalStaffIn) next[empId][dStr].shiftStart = globalStaffIn;
                         if (globalStaffOut) next[empId][dStr].shiftEnd = globalStaffOut;
-                        if (igkaVal !== null) next[empId][dStr].igkAHours = igkaVal;
+                        if (igkaVal !== null) { next[empId][dStr].igkAHours = igkaVal; delete next[empId][dStr].igkBHours; }
                     });
                     return next;
                 });
@@ -1952,6 +2270,21 @@ const exportLeavePdfs = async () => {
                 setEmployees(prev => [...prev, newEmp]);
                 setNewEmpNum(''); setNewEmpName('');
                 addLog(`従業員 ${newEmp.name} を追加しました。`, 'success');
+            };
+
+            // ★ 追加: 別名 (打刻やシフト表での呼び名) の追加・削除
+            const handleAddAlias = (empId) => {
+                const alias = (aliasInput[empId] || '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+                if (!alias) return;
+                const owner = employees.find(e => [e.name, ...(e.aliases || [])].some(a => nameKey(a) === nameKey(alias)));
+                if (owner) return alert(owner.id === empId ? `「${alias}」はすでに登録されています。` : `「${alias}」は ${owner.name} さんが使っています。\n同じ呼び名を2人に付けると、打刻が別の人に入ってしまいます。`);
+                setEmployees(prev => prev.map(e => e.id === empId ? { ...e, aliases: [...(e.aliases || []), alias] } : e));
+                setAliasInput(prev => ({ ...prev, [empId]: '' }));
+                addLog(`別名「${alias}」を ${employees.find(e => e.id === empId).name} に追加しました。`, 'success');
+            };
+            const handleDeleteAlias = (empId, alias) => {
+                setEmployees(prev => prev.map(e => e.id === empId ? { ...e, aliases: (e.aliases || []).filter(a => a !== alias) } : e));
+                addLog(`別名「${alias}」を ${employees.find(e => e.id === empId).name} から削除しました。`, 'info');
             };
 
             const handleDeleteEmployee = (id, name) => {
@@ -2041,13 +2374,13 @@ const exportLeavePdfs = async () => {
                                 </div>
                             </SettingPanel>
 
-<SettingPanel title="シフト表PDF 取込 (名谷・六甲)">
+<SettingPanel title="シフト表 取込 (名谷・六甲)">
     <div className="flex flex-col gap-2">
         <label className="border border-dashed border-teal-400 rounded p-4 text-center bg-teal-50 hover:bg-teal-100 cursor-pointer text-xs font-bold text-teal-800 shadow-sm transition">
-            <i className="fa-solid fa-calendar-days mr-2"></i>{shiftBusy ? '解析中...' : 'シフトPDFを選択 (複数可)'}
-            <input type="file" accept=".pdf" multiple onChange={handleShiftPdf} className="hidden" disabled={shiftBusy} />
+            <i className="fa-solid fa-calendar-days mr-2"></i>{shiftBusy ? '解析中...' : 'シフト表を選択 (Excel / PDF・複数可)'}
+            <input type="file" accept=".xlsx,.pdf" multiple onChange={handleShiftPdf} className="hidden" disabled={shiftBusy} />
         </label>
-        <div className="text-[10px] text-gray-500 leading-snug">対象期間: {batchStart} 〜 {batchEnd}<br/>名谷・六甲のPDFは自動判別します。期間は「期間設定」で変更できます。</div>
+        <div className="text-[10px] text-gray-500 leading-snug">対象期間: {batchStart} 〜 {batchEnd}<br/><b>名谷・六甲とも Excel (.xlsx) のままでOK</b>（おすすめ）。六甲は月ごとにファイルが分かれているので、<b>2か月分を一緒に</b>選んでください。期間は「期間設定」で変更できます。</div>
     </div>
 </SettingPanel>
 
@@ -2326,7 +2659,7 @@ const exportLeavePdfs = async () => {
         <div className="bg-white rounded-xl shadow-2xl w-[1000px] max-w-[95vw] flex flex-col max-h-[88vh] overflow-hidden">
             <div className="p-4 border-b bg-gray-50 flex justify-between items-center">
                 <div>
-                    <h2 className="font-black text-gray-800 text-sm">シフトPDF プレビュー ({shiftPreview.entries.length}件) 期間: {shiftPreview.start} 〜 {shiftPreview.end}</h2>
+                    <h2 className="font-black text-gray-800 text-sm">シフト表 プレビュー ({shiftPreview.entries.length}件) 期間: {shiftPreview.start} 〜 {shiftPreview.end}</h2>
                     <div className="text-[10px] text-gray-500 mt-0.5">{shiftPreview.files.join(' / ')} {shiftPreview.outOfRange > 0 && ` / 期間外の${shiftPreview.outOfRange}日分は除外`}</div>
                     {(shiftPreview.errors || []).map((er, i) => <div key={i} className="text-[11px] text-red-600 font-bold mt-0.5">{er}</div>)}
                 </div>
@@ -2335,6 +2668,12 @@ const exportLeavePdfs = async () => {
             {shiftPreview.unmatched.length > 0 && (
                 <div className="px-4 py-2 bg-red-50 text-[11px] text-red-700 border-b">
                     名簿に一致しない人 (適用されません): {[...new Set(shiftPreview.unmatched.map(u => u.name))].join(' / ')}
+                    <div className="text-[10px] text-red-500 mt-0.5">名簿にいる人なら、「名簿編集」の別名にこの呼び名を追加してから、もう一度ファイルを選んでください。</div>
+                </div>
+            )}
+            {(shiftPreview.skipped || []).length > 0 && (
+                <div className="px-4 py-2 bg-amber-50 text-[11px] text-amber-800 border-b">
+                    色だけで文字がないマス (取り込みません): {Object.entries(shiftPreview.skipped.reduce((m, k) => { const t = `${k.md} ${k.from}-${k.to}`; (m[t] = m[t] || []).push(k.name); return m; }, {})).map(([t, names]) => `${t} ${names.join('・')}`).join(' / ')}
                 </div>
             )}
             <div className="flex-1 overflow-auto">
@@ -2362,7 +2701,7 @@ const exportLeavePdfs = async () => {
 
                     {showEmpModal && (
                         <div className="fixed inset-0 bg-gray-900/60 z-50 flex items-center justify-center backdrop-blur-sm">
-                            <div className="bg-white rounded-xl shadow-2xl w-[500px] flex flex-col max-h-[85vh] overflow-hidden">
+                            <div className="bg-white rounded-xl shadow-2xl w-[640px] max-w-[95vw] flex flex-col max-h-[85vh] overflow-hidden">
                                 <div className="p-4 border-b border-gray-200 flex justify-between items-center bg-gray-50">
                                     <h2 className="font-black text-gray-800 flex items-center gap-2"><i className="fa-solid fa-users-gear text-blue-600"></i> 社員・スタッフ名簿編集</h2>
                                     <button onClick={() => setShowEmpModal(false)} className="text-gray-400 hover:text-red-500 transition"><i className="fa-solid fa-xmark fa-xl"></i></button>
@@ -2384,16 +2723,35 @@ const exportLeavePdfs = async () => {
                                         <button onClick={handleAddEmployee} className="bg-blue-600 text-white px-4 py-1.5 rounded text-xs font-bold hover:bg-blue-700 transition shadow">追加</button>
                                     </div>
                                 </div>
+                                <div className="px-4 py-2 border-b border-gray-200 text-[11px] text-gray-600 leading-snug">
+                                    <b>別名</b>：打刻 (Wagaco) やシフト表の呼び名が氏名と違う人は、その呼び名を追加してください。大文字・小文字・空白の違いは気にしなくて大丈夫です。
+                                </div>
                                 <div className="p-2 flex-1 overflow-y-auto custom-scrollbar bg-gray-50">
                                     <ul className="space-y-1">
                                         {[...employees].sort((a,b)=>a.num - b.num).map(emp => (
-                                            <li key={emp.id} className="text-xs p-2.5 bg-white rounded-lg flex justify-between items-center text-gray-700 border border-gray-200 shadow-sm hover:border-blue-300 transition">
+                                            <li key={emp.id} className="text-xs p-2.5 bg-white rounded-lg text-gray-700 border border-gray-200 shadow-sm hover:border-blue-300 transition">
+                                                <div className="flex justify-between items-center">
                                                 <span className="font-semibold"><span className="text-gray-400 w-8 inline-block text-right mr-2 font-mono">{padNum(emp.num)}.</span>{emp.name}</span>
                                                 <div className="flex items-center gap-4">
                                                     <span className="text-gray-500 font-bold text-[10px] bg-gray-100 px-2 py-1 rounded">
                                                         {emp.type==='full'?'正社員':emp.type==='driver'?'司機':'バイト'} / {emp.location==='rokko'?'六甲':'名谷'}
                                                     </span>
                                                     <button onClick={() => handleDeleteEmployee(emp.id, emp.name)} className="text-red-400 hover:text-red-600 transition"><i className="fa-solid fa-trash-can fa-lg"></i></button>
+                                                </div>
+                                                </div>
+                                                <div className="mt-2 ml-10 flex flex-wrap items-center gap-1.5">
+                                                    <span className="text-[10px] font-bold text-gray-500">別名</span>
+                                                    {(emp.aliases || []).filter(a => nameKey(a) !== nameKey(emp.name)).map(a => (
+                                                        <span key={a} className="inline-flex items-center gap-1 bg-blue-50 text-blue-800 border border-blue-200 rounded px-1.5 py-0.5 text-[11px]">
+                                                            {a}
+                                                            <button onClick={() => handleDeleteAlias(emp.id, a)} title={`別名「${a}」を削除`} aria-label={`別名「${a}」を削除`} className="text-blue-400 hover:text-red-600 px-0.5"><i className="fa-solid fa-xmark"></i></button>
+                                                        </span>
+                                                    ))}
+                                                    <input type="text" value={aliasInput[emp.id] || ''} aria-label={`${emp.name} の別名を追加`} placeholder="別名を追加"
+                                                        onChange={e => { const v = e.target.value; setAliasInput(prev => ({ ...prev, [emp.id]: v })); }}
+                                                        onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) handleAddAlias(emp.id); }}
+                                                        className="w-32 border border-gray-300 px-1.5 py-0.5 rounded text-[11px] outline-none focus:border-blue-400" />
+                                                    <button onClick={() => handleAddAlias(emp.id)} disabled={!(aliasInput[emp.id] || '').trim()} className="bg-gray-700 text-white px-2 py-0.5 rounded text-[11px] font-bold hover:bg-gray-800 disabled:opacity-30">追加</button>
                                                 </div>
                                             </li>
                                         ))}
