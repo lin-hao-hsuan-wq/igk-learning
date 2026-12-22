@@ -1,85 +1,23 @@
-<!DOCTYPE html><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IGKツール更新</title>
-<body style="font-family:sans-serif;max-width:560px;margin:40px auto;padding:0 16px;line-height:1.8">
-<h2>IGKニュースレター</h2>
-<p>今使っているツールのHTMLファイルを選んでください。新しいファイル「IGK_Newsletter_Tool_v2.html」が保存されます(元のファイルは変わりません)。</p>
-<input type="file" id="f" accept=".html,.htm,.txt"><p id="m"></p>
-<script>
-function addon(){
-  const KEY='igk_custom_subjects_v1', $=id=>document.getElementById(id);
-  ['x-panel','x-data'].forEach(i=>{ if(i==='x-panel'&&$(i)) $(i).remove(); });
-  let data=$('x-data');
-  if(!data){ data=document.createElement('script'); data.type='application/json'; data.id='x-data'; data.textContent='[]'; document.body.appendChild(data); }
-  let list=[];
-  try{ list=JSON.parse(localStorage.getItem(KEY)||data.textContent); }catch(e){}
-  const norm=s=>s.toLowerCase().replace(/[\s.&]/g,'');
-  const register=c=>{
-    if(!c.label||SUBJECTS.some(s=>s.key===c.key)) return;
-    SUBJECTS.push({key:c.key,label:c.label});
-    CAT_PATTERNS.unshift([new RegExp('^'+c.label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?=\\s|:|$)','i'),c.key,'prefix']);
-  };
-  const save=()=>{ data.textContent=JSON.stringify(list); try{localStorage.setItem(KEY,data.textContent)}catch(e){ setStatus('ブラウザに保存できません。「完成版HTMLを保存」で残してください'); } };
-  list.forEach(register);
-  const baseIcon=iconImg;
-  iconImg=(key,size)=>{ const c=list.find(x=>x.key===key); return c?`<img src="${c.icon}" alt="" style="height:${size}px;width:auto;max-width:${size+6}px">`:baseIcon(key,size); };
-  const baseRight=renderRightLegend;
-  renderRightLegend=cat=>{ baseRight(cat); const rows=[...$('legend-pane').children]; SUBJECTS.forEach((s,i)=>{ if(s.key.startsWith('c:')&&!cat[s.key].items.length) rows[i].remove(); }); };
-
-  // 日付の書き方の違いを吸収する
-  const baseParse=parseLessonItems;
-  parseLessonItems=(items,opts)=>baseParse(items.map(i=>({...i,str:i.str.normalize('NFKC').replace(/\((Mon|Tue|Wed|Thu|Fri)\.?\)/gi,(m,d)=>'('+({mon:'M',tue:'Tu',wed:'W',thu:'Th',fri:'F'})[d.toLowerCase()]+')')})),opts);
-  // 教案で省かれた祝日・1/1〜3 を自動で HOLIDAY にする
-  const baseApply=applyParse;
-  applyParse=(items,name,ym)=>{
-    const res=baseApply(items,name,ym), box=$('holiday-days-input'), have=parseHolidayText(box.value), added=[];
-    const {year:y,month:m}=state, dim=new Date(y,m,0).getDate();
-    for(let d=1;d<=dim;d++){
-      const wd=new Date(y,m-1,d).getDay(), label=jpHolidayName(y,m,d)||(m===1&&d<=3?'お正月休み':null);
-      if(label&&wd%6&&!have.has(d)&&!state.lessons[d]&&!state.specialDays.has(d)&&!state.seasonEvents[d]) added.push(d+':'+label);
+<!DOCTYPE html><meta charset="UTF-8"><title>IGK日付修正</title><body style="font-family:sans-serif;max-width:560px;margin:40px auto;line-height:1.8"><h2>日付読み取りの修正</h2><p>今使っている「IGK_Newsletter_Tool_v2.html」を選んでください。v3 が保存されます。</p><input type="file" id="f" accept=".html,.htm"><p id="m"></p><script>
+function addon2(){
+  const basePdf=parseLessonItems;
+  parseLessonItems=(items,opts)=>{
+    const text=items.map(i=>i.str).join(' ');
+    const M=['january','february','march','april','may','june','july','august','september','october','november','december'];
+    const h=text.match(new RegExp('('+M.join('|')+')\\s*(20\\d{2})','i'));
+    if(h && !/\d\s*\((M|Tu|W|Th|F)\)/i.test(text)){
+      const y=+((opts&&opts.forceYM&&opts.forceYM.year)||h[2]), m=(opts&&opts.forceYM&&opts.forceYM.month)||M.indexOf(h[1].toLowerCase())+1;
+      const dim=new Date(y,m,0).getDate(), cand=[];
+      items.forEach((it,i)=>{ const n=it.str.match(/^(\d{1,2})(?=\s|$)/); if(!n||+n[1]<1||+n[1]>dim) return; const wd=new Date(y,m-1,+n[1]).getDay(); if(wd%6) cand.push({i,wd,x:it.x}); });
+      const mid={}; [1,2,3,4,5].forEach(w=>{ const xs=cand.filter(c=>c.wd===w).map(c=>c.x).sort((a,b)=>a-b); mid[w]=xs[Math.floor(xs.length/2)]; });
+      const ok=new Map(cand.filter(c=>Math.abs(c.x-mid[c.wd])<12).map(c=>[c.i,['M','Tu','W','Th','F'][c.wd-1]]));
+      items=items.map((it,i)=>ok.has(i)?{...it,str:it.str.replace(/^\d{1,2}/,'$& ('+ok.get(i)+')')}:it);
     }
-    if(added.length){ box.value=[box.value,...added].filter(Boolean).join(', '); state.warnings.push('教案にない祝日を追加しました: '+added.join(', ')+'(違う場合は「4.」で消してください)'); showWarnings(); renderAll(); }
-    return res;
+    return basePdf(items,opts);
   };
-
-  const panel=document.createElement('section');
-  panel.id='x-panel'; panel.className='space-y-2 border border-indigo-200 rounded-xl p-3 text-xs';
-  panel.innerHTML='<b>7. アイコンを追加・差し替え</b><p>科目名(例: Music)と画像を選びます。今ある科目名を入れると画像だけ差し替えます。追加はPDFを読み込む前に行ってください。</p><input id="x-name" placeholder="科目名" class="w-full border rounded px-2 py-1"><input id="x-file" type="file" accept="image/*" class="w-full"><button type="button" id="x-add" class="w-full bg-indigo-600 text-white font-bold rounded py-1.5">アイコンを追加</button><div id="x-list"></div>';
-  document.querySelector('aside').appendChild(panel);
-  const draw=()=>{
-    $('x-list').innerHTML='';
-    list.forEach((c,i)=>{
-      const b=document.createElement('button'); b.type='button'; b.className='mr-2 underline';
-      b.textContent=(c.label||c.key)+' を削除';
-      b.onclick=()=>{ list.splice(i,1); save(); const n=SUBJECTS.findIndex(s=>s.key===c.key); if(c.label&&n>=0) SUBJECTS.splice(n,1); renderLessonEditor(); draw(); renderAll(); };
-      $('x-list').appendChild(b);
-    });
-    if(list.length) $('download-merged-html-btn').classList.remove('hidden');
-  };
-  $('x-add').onclick=()=>{
-    const name=$('x-name').value.replace(/[<>&"]/g,'').trim(), file=$('x-file').files[0];
-    if(!name||!file) return setStatus('科目名と画像の両方を選んでください');
-    const img=new Image(), url=URL.createObjectURL(file);
-    img.onerror=()=>setStatus('この画像は読み込めません。PNGかJPGを選んでください');
-    img.onload=()=>{
-      const cv=document.createElement('canvas'); cv.width=cv.height=192;
-      const w=img.width||192,h=img.height||192,r=192/Math.max(w,h);
-      cv.getContext('2d').drawImage(img,(192-w*r)/2,(192-h*r)/2,w*r,h*r);
-      const old=SUBJECTS.find(s=>norm(s.label)===norm(name));
-      const c=old&&!old.key.startsWith('c:')?{key:old.key,icon:cv.toDataURL()}:{key:old?old.key:'c:'+norm(name),label:old?old.label:name,icon:cv.toDataURL()};
-      list=list.filter(x=>x.key!==c.key).concat(c);
-      register(c); save(); renderLessonEditor(); draw(); renderAll(); setStatus(name+' のアイコンを登録しました');
-    };
-    img.src=url;
-  };
-  window.addEventListener('DOMContentLoaded',draw);
+  CAT_PATTERNS.push([/^stem(?=\s|$)/i,'Science','prefix']);
+  const baseClass=classifyText;
+  classifyText=(t,d,r,w)=>{ const s=t&&!matchCat(t)&&t.match(/^(.*\S)\s+(art|craft)$/i); return baseClass(s?s[2]+' '+s[1]:t,d,r,w); };
 }
-document.getElementById('f').onchange=async e=>{
-  const m=document.getElementById('m'), file=e.target.files[0]; if(!file) return;
-  let t=await file.text();
-  if(!t.includes('PURE-START')){ m.textContent='ニュースレターツールのHTMLではないようです。'; return; }
-  if(t.includes('function addon()')){ m.textContent='このファイルは更新済みです。'; return; }
-  const i=t.lastIndexOf('</body>');
-  t=t.slice(0,i)+'<script>('+addon.toString()+')();<\/script>\n'+t.slice(i);
-  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([t],{type:'text/html'})); a.download='IGK_Newsletter_Tool_v2.html'; a.click();
-  m.textContent='保存しました。ダウンロードした v2 を開いて使ってください。';
-};
+document.getElementById("f").onchange=async e=>{const f=e.target.files[0],m=document.getElementById("m");if(!f)return;let t=await f.text();if(!t.includes("function addon()")){m.textContent="v2 のファイルを選んでください。";return}if(t.includes("function addon2()")){m.textContent="修正済みです。";return}const i=t.lastIndexOf("</body>");t=t.slice(0,i)+"<script>("+addon2.toString()+")();<\/script>\n"+t.slice(i);const l=document.createElement("a");l.href=URL.createObjectURL(new Blob([t],{type:"text/html"}));l.download="IGK_Newsletter_Tool_v3.html";l.click();m.textContent="v3 を保存しました。";};
 </script>
