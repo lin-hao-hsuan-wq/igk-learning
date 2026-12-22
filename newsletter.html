@@ -6,7 +6,7 @@
 <title>IGK Newsletter Tool</title>
 <style>
 :root{--ink:#2b3a4f;--label:#4a6c96;--line:#c3cedb;--bg:#eef2f6;--accent:#2f6fb3;--k:1;
- --spring:#ffd6e5;--spring-t:#a3154f;--summer:#fff2b0;--summer-t:#7a5200;--winter:#cdebfa;--winter-t:#0a557c;--sp:#ffddb8;--sp-t:#a33f00;--off:#e9edf1;--off-t:#566375}
+ --spring:#ffd6e5;--spring-t:#a3154f;--summer:#fff2b0;--summer-t:#7a5200;--winter:#cdebfa;--winter-t:#0a557c;--autumn:#e6daf4;--autumn-t:#5a3190;--zn:1;--zl:1;--zm:1;--zi:1;--sp:#ffddb8;--sp-t:#a33f00;--off:#e9edf1;--off-t:#566375}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "M PLUS Rounded 1c","Hiragino Maru Gothic ProN","BIZ UDPGothic","Hiragino Kaku Gothic ProN","Yu Gothic UI",Meiryo,"Microsoft JhengHei",sans-serif}
@@ -33,10 +33,10 @@ input[type=text],input[type=number],input[type=date],select{border:1px solid #b9
 .pens{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px}
 .pen{border:2px solid transparent;border-radius:8px;padding:7px 8px;cursor:pointer;font-weight:700;font-size:14px}
 .pen[aria-pressed=true]{border-color:currentColor;box-shadow:0 0 0 2px #fff inset}
-.pen.er{background:#fff;border-color:#b9c6d4;color:var(--ink);grid-column:1/-1}
+.pen.er{background:#fff;border-color:#b9c6d4;color:var(--ink)}
 .pen.er[aria-pressed=true]{border-color:var(--ink)}
 .c-spring{background:var(--spring);color:var(--spring-t)}.c-summer{background:var(--summer);color:var(--summer-t)}
-.c-winter{background:var(--winter);color:var(--winter-t)}.c-sp{background:var(--sp);color:var(--sp-t)}
+.c-autumn{background:var(--autumn);color:var(--autumn-t)}.c-winter{background:var(--winter);color:var(--winter-t)}.c-sp{background:var(--sp);color:var(--sp-t)}
 .mday{display:grid;grid-template-columns:98px minmax(0,1fr) 30px;gap:6px;align-items:center;margin-top:6px}
 .mday b{border-radius:6px;padding:4px 2px;white-space:nowrap;font-size:13px;text-align:center}
 .les{display:grid;grid-template-columns:56px 116px minmax(0,1fr) 30px;gap:6px;margin-bottom:6px}
@@ -49,6 +49,12 @@ input[type=text],input[type=number],input[type=date],select{border:1px solid #b9
 .pics button{border:1px solid transparent;background:none;border-radius:8px;padding:4px;cursor:pointer;font-size:11px;width:72px;line-height:1.3;color:var(--label);font-weight:700}
 .pics button:hover{border-color:#b9c6d4;background:#f8fafc}
 .pics img{width:44px;height:44px;object-fit:contain;display:block;margin:0 auto 2px}
+textarea{font:inherit;width:100%;border:1px solid #b9c6d4;border-radius:6px;padding:6px 8px;resize:vertical}
+.pick{position:relative;display:block;text-align:center;margin-top:10px}.pick input{position:absolute;opacity:0;width:1px;height:1px}
+.pick:focus-within{outline:2px solid var(--accent)}
+.size{display:grid;grid-template-columns:9.5em minmax(0,1fr) 3.4em;gap:8px;align-items:center;font-size:14px;margin-top:4px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+summary{cursor:pointer}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .tab{display:flex;border:1px solid #b9c6d4;background:#fff;border-radius:8px;overflow:hidden}
 .tab button{border:0;background:none;padding:6px 12px;cursor:pointer}
@@ -70,6 +76,7 @@ input[type=text],input[type=number],input[type=date],select{border:1px solid #b9
 .day.first{border-left:0}
 .day .n{font-weight:800;font-size:11pt;line-height:1.1;display:flex;gap:1.2mm;align-items:baseline;white-space:nowrap}
 .day .n small{font-size:7.2pt;font-weight:800}
+.day .n .hd{color:#b3261e;overflow:hidden;text-overflow:ellipsis}
 .day .in{flex:1;min-height:0;display:flex;flex-wrap:wrap;gap:.5mm 2mm;align-items:center;justify-content:center;align-content:center;text-align:center;overflow:hidden}
 .day.blank{background:#f7f9fb}
 .day.off{background:var(--off);color:var(--off-t)}
@@ -79,21 +86,22 @@ input[type=text],input[type=number],input[type=date],select{border:1px solid #b9
 .nb{display:inline-block;white-space:nowrap}
 .pen-on .day:not(.blank){cursor:crosshair}
 .pen-on .day:not(.blank):hover{box-shadow:0 0 0 .6mm var(--accent) inset}
-.ico{position:relative;width:var(--i,16mm);display:flex;flex-direction:column;align-items:center;white-space:nowrap;color:var(--label);font-weight:800;font-size:7.4pt;line-height:1.15}
+.ico{position:relative;width:calc(var(--i,16mm)*var(--zi));display:flex;flex-direction:column;align-items:center;white-space:nowrap;color:var(--label);font-weight:800;font-size:7.4pt;line-height:1.15}
 .ico .p{position:relative;display:block}
-.ico img{display:block;width:var(--i,16mm);height:var(--i,16mm);object-fit:contain;margin:0 auto .4mm}
+.ico img{display:block;width:calc(var(--i,16mm)*var(--zi));height:calc(var(--i,16mm)*var(--zi));object-fit:contain;margin:0 auto .4mm}
 .no{display:inline-grid;place-items:center;border-radius:50%;background:#fff;color:var(--label);border:.45mm solid var(--label);font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
-.ico .no{position:absolute;right:-1.4mm;bottom:.7mm;width:5.6mm;height:5.6mm;font-size:9pt}
+.ico .no{position:absolute;right:-1.4mm;bottom:.7mm;width:calc(5.6mm*var(--zn));height:calc(5.6mm*var(--zn));font-size:calc(9pt*var(--zn))}
 .leg{min-height:0;min-width:0}
 .cat{display:grid;grid-template-columns:calc(23mm*var(--k)) minmax(0,1fr);gap:calc(3mm*var(--k));align-items:center;padding:calc(2.2mm*var(--k)) 0;border-bottom:.35mm dashed var(--line)}
 .cat:first-child{padding-top:0}
-.cat .ico{--i:calc(14.5mm*var(--k));width:auto;font-size:calc(9pt*var(--k))}
-.cat ol{list-style:none;margin:0;padding:0;display:grid;gap:calc(1.1mm*var(--k));font-size:calc(12pt*var(--k));line-height:1.25}
+.cat .ico{--zi:1;--i:calc(14.5mm*var(--k));width:auto;font-size:calc(9pt*var(--k))}
+.cat ol{list-style:none;margin:0;padding:0;display:grid;gap:calc(1.1mm*var(--k));font-size:calc(12pt*var(--k)*var(--zl));line-height:1.25}
+.cat li small{display:block;font-size:.8em;line-height:1.3;color:#55647a}
 .cat li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:calc(1.8mm*var(--k));align-items:start}
-.cat li .no{width:calc(5.4mm*var(--k));height:calc(5.4mm*var(--k));font-size:calc(9pt*var(--k))}
+.cat li .no{width:calc(5.4mm*var(--k)*var(--zn));height:calc(5.4mm*var(--k)*var(--zn));font-size:calc(9pt*var(--k)*var(--zn))}
 .cat li span:last-child{overflow-wrap:anywhere}
-.mbox{border-radius:2.5mm;padding:calc(2mm*var(--k)) calc(3mm*var(--k));margin-top:calc(2.6mm*var(--k));font-size:calc(11.5pt*var(--k));line-height:1.3;border:.4mm solid currentColor}
-.mbox h3{margin:0;font-size:calc(12.5pt*var(--k));line-height:1.3}
+.mbox{border-radius:2.5mm;padding:calc(2mm*var(--k)) calc(3mm*var(--k));margin-top:calc(2.6mm*var(--k));font-size:calc(11.5pt*var(--k)*var(--zm));line-height:1.3;border:.4mm solid currentColor}
+.mbox h3{margin:0;font-size:calc(12.5pt*var(--k)*var(--zm));line-height:1.3}
 .mbox div{display:grid;grid-template-columns:6.4em minmax(0,1fr);gap:.5em;font-weight:700}
 .mbox div.only{display:block}
 .mbox div b{white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -122,6 +130,8 @@ input[type=text],input[type=number],input[type=date],select{border:1px solid #b9
       <div class="pens" id="pens"></div>
       <div class="small" id="penHelp">色を選んで、カレンダーの日付をクリック（ドラッグ）すると塗れます。</div>
       <div class="row" style="margin-top:8px"><input type="date" id="from" aria-label="開始日"><span>〜</span><input type="date" id="to" aria-label="終了日"><button class="btn" id="paint" disabled>期間を塗る</button></div>
+      <label class="btn pick">Season school の予定表 PDF を読み込む<input type="file" id="sfile" accept="application/pdf,.pdf"></label>
+      <div id="snote"></div>
       <div id="mdays"></div>
     </section>
     <section class="box">
@@ -131,15 +141,24 @@ input[type=text],input[type=number],input[type=date],select{border:1px solid #b9
         <input type="text" id="sub" placeholder="今月のテーマ" aria-label="今月のテーマ" style="flex:1 1 100%">
       </div>
       <div id="list"></div>
-      <div class="row"><button class="btn" id="add">＋ レッスンを追加</button><label class="small"><input type="checkbox" id="wkend"> 土日も表示</label></div>
+      <div class="row"><button class="btn" id="add">＋ レッスンを追加</button><label class="small"><input type="checkbox" id="wkend"> 土日も表示</label><label class="small"><input type="checkbox" id="hol" checked> 日本の祝日を表示</label></div>
+      <label class="small" style="display:block;margin-top:10px">Cooking の補足説明（① の下に表示）<input type="text" id="cook" style="width:100%"></label>
+      <details style="margin-top:10px"><summary class="small">レッスン名の置き換え</summary>
+        <p class="small" style="margin:4px 0">1 行に 1 つ「PDF の名前 => 載せたい名前」と書きます。すべての月に使います。</p><textarea id="ren" rows="3" aria-label="レッスン名の置き換え"></textarea></details>
       <details style="margin-top:10px"><summary class="small">年月が違うとき</summary>
         <div class="row" style="margin-top:6px"><input type="number" id="year" min="2020" max="2099" style="width:84px" aria-label="年">年
         <select id="month" aria-label="月"></select>月 <button class="btn" id="reread">この年月にする</button></div></details>
     </section>
     <section class="box">
-      <h2>4. 印刷・PDF 保存</h2>
-      <button class="btn main" id="print">この月を印刷 / PDF で保存</button>
-      <p class="small" style="margin:6px 0 0">A4 横・1 枚です。</p>
+      <h2>4. 大きさの調整</h2>
+      <div id="sizes"></div>
+      <button class="btn" id="sizeReset" style="margin-top:8px">大きさを元に戻す</button>
+      <p class="small" style="margin:6px 0 0">A4 1 枚に入らない時は、自動で小さくなります。</p>
+    </section>
+    <section class="box">
+      <h2>5. 保存・印刷</h2>
+      <div class="two"><button class="btn main" id="print">印刷 / PDF</button><button class="btn main" id="png">画像（PNG）</button></div>
+      <p class="small" style="margin:6px 0 0" id="pngMsg">表示中の月を、A4 横 1 枚で保存します。</p>
     </section>
     <section class="box">
       <h2>項目の画像</h2>
@@ -469,7 +488,7 @@ async function pageRules(page,vp){
   });
   return {V,H};
 }
-async function loadPdf(buf){
+async function loadPdf(buf,all){
   if(!window.pdfjsLib) throw new Error('PDF を読む部品を読み込めませんでした。インターネットにつないで、開き直してください。');
   pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   const pdf=await pdfjsLib.getDocument({data:buf,isEvalSupported:false,cMapUrl:'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',cMapPacked:true}).promise, out=[];
@@ -480,7 +499,7 @@ async function loadPdf(buf){
     const rotation=+(Object.entries(turn).sort((a,b)=>b[1]-a[1])[0]||[0])[0], vp=page.getViewport({scale:1,rotation});
     const items=tc.items.filter(i=>i.str).map(i=>{const [x,y]=vp.convertToViewportPoint(i.transform[4],i.transform[5]);
       return {str:i.str.normalize('NFKC').replace(/\u200b/g,''),x,y,w:i.width,h:i.height||Math.hypot(i.transform[2],i.transform[3])||10};});
-    let R={V:[],H:[]}; if(findNumbers(items).length>=3) try{R=await pageRules(page,vp);}catch(e){console.warn('rules',e);}
+    let R={V:[],H:[]}; if(all||findNumbers(items).length>=3) try{R=await pageRules(page,vp);}catch(e){console.warn('rules',e);}
     out.push({items,...R});
   }
   pdf.destroy(); return out;
@@ -489,9 +508,9 @@ async function loadPdf(buf){
 /* ───────── データ ───────── */
 const $=id=>document.getElementById(id);
 const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props); e.append(...kids.filter(k=>k!=null&&k!==false)); return e;};
-const KIND={spring:'Spring School',summer:'Summer School',winter:'Winter School',sp:'スペシャルプログラム'};
+const KIND={spring:'Spring School',summer:'Summer School',autumn:'Autumn School',winter:'Winter School',sp:'スペシャルプログラム'};
 let docs=[], cur=0, pen=null, pics={}, edited=false;
-const newDoc=(h,o={})=>({y:h.y,m:h.m,title:MONTHS[h.m-1]+' '+h.y,sub:'',lessons:[],marks:{},texts:{},notes:[],page:null,file:'',...o});
+const newDoc=(h,o={})=>({y:h.y,m:h.m,title:MONTHS[h.m-1]+' '+h.y,sub:'',cook:'',lessons:[],marks:{},texts:{},notes:[],added:[],page:null,file:'',...o});
 const D=()=>docs[cur];
 const load=(k,v)=>{try{return JSON.parse(localStorage.getItem(k))||v;}catch(e){return v;}}, save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}};
 const customRe=n=>new RegExp('^'+n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s+/g,'\\s*')+'(?![a-z])','i');
@@ -502,7 +521,49 @@ const picOf=c=>pics[c.id]||ICONS[c.id]||c.img;
 
 const order=id=>{const i=CATS.findIndex(c=>c.id===id); return i<0?99:i;};
 const keyOf=t=>t.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
-const nameOf=l=>l.title.trim()||catOf(l.cat).name;
+let renames=new Map();
+const readRenames=t=>{renames=new Map(t.split('\n').map(l=>l.split(/\s*(?:=>|＝＞|→)\s*/)).filter(a=>a.length===2&&keyOf(a[0])&&a[1].trim()).map(a=>[keyOf(a[0]),a[1].trim()]));};
+const rn=t=>renames.get(keyOf(t))||t.trim();
+const nameOf=l=>rn(l.title)||catOf(l.cat).name;
+/* 日本の祝日（1/1〜1/3 はお正月休み） */
+function jpHolidayName(y, m, d) {
+  const base = (yy, mm, dd) => {
+    const key = mm + '-' + dd;
+    const fixed = { '1-1': '元日', '2-11': '建国記念の日', '4-29': '昭和の日', '5-3': '憲法記念日', '5-4': 'みどりの日', '5-5': 'こどもの日', '8-11': '山の日', '11-3': '文化の日', '11-23': '勤労感謝の日' };
+    if (fixed[key]) return fixed[key];
+    if (yy >= 2020 && key === '2-23') return '天皇誕生日';
+    const wd = new Date(yy, mm - 1, dd).getDay(), nth = Math.floor((dd - 1) / 7) + 1;
+    if (wd === 1) {
+      if (mm === 1 && nth === 2) return '成人の日';
+      if (mm === 7 && nth === 3) return '海の日';
+      if (mm === 9 && nth === 3) return '敬老の日';
+      if (mm === 10 && nth === 2) return 'スポーツの日';
+    }
+    const ey = yy - 1980;
+    if (mm === 3 && dd === Math.floor(20.8431 + 0.242194 * ey - Math.floor(ey / 4))) return '春分の日';
+    if (mm === 9 && dd === Math.floor(23.2488 + 0.242194 * ey - Math.floor(ey / 4))) return '秋分の日';
+    return null;
+  };
+  const n = base(y, m, d);
+  if (n) return n;
+  const dt = new Date(y, m - 1, d);
+  if (dt.getDay() === 0) return null;
+  for (let k = 1; ; k++) { // 振替休日: 直前に連続する祝日の中に日曜がある
+    const p = new Date(y, m - 1, d - k);
+    if (!base(p.getFullYear(), p.getMonth() + 1, p.getDate())) break;
+    if (p.getDay() === 0) return '振替休日';
+  }
+  const pv = new Date(y, m - 1, d - 1), nx = new Date(y, m - 1, d + 1); // 国民の休日
+  if (base(pv.getFullYear(), pv.getMonth() + 1, pv.getDate()) && base(nx.getFullYear(), nx.getMonth() + 1, nx.getDate())) return '国民の休日';
+  return null;
+}
+const holidayOf=(d,n)=>$('hol').checked?jpHolidayName(d.y,d.m,n)||(d.m===1&&n<=3?'お正月休み':null):null;
+// PDF に何も書かれていない平日の祝日を「お休み」にする
+function addHolidays(d){
+  d.lessons=d.lessons.filter(l=>!l.auto); const added=[];
+  for(let n=1;n<=dimOf(d);n++){const h=holidayOf(d,n); if(h&&wdOf(d,n)%6&&!d.marks[n]&&!d.lessons.some(l=>l.d===n)){d.lessons.push({d:n,cat:'off',title:h,auto:true});added.push(d.m+'/'+n+' '+h);}}
+  d.added=added; return d;
+}
 const dayTag=(d,n)=>d.m+'/'+n+' ('+WD[wdOf(d,n)]+')';
 // 同じ項目・同じ名前は同じ番号。Season school と SP の日は数えない
 function numbering(d){
@@ -512,7 +573,8 @@ function numbering(d){
     if(i<0) i=g.push({k,name:nameOf(l)})-1; no.set(l,i+1);});
   return {groups,no};
 }
-const dayText=(d,n)=>d.texts[n]!=null?d.texts[n]:d.lessons.filter(l=>l.d===n&&l.cat!=='off').map(l=>{const c=catOf(l.cat); return c&&!l.solo&&l.title.trim()&&keyOf(l.title)!==keyOf(c.name)&&!byTail(l.title)?c.name+' '+l.title:c?nameOf(l):l.title;}).join(' / ');
+const entryText=l=>{const c=catOf(l.cat); return c&&!l.solo&&l.title.trim()&&keyOf(l.title)!==keyOf(c.name)&&!byTail(l.title)?c.name+' '+rn(l.title):c?nameOf(l):rn(l.title);};
+const dayText=(d,n)=>d.texts[n]!=null?d.texts[n]:d.lessons.filter(l=>l.d===n&&l.cat!=='off').map(entryText).join(' / ');
 
 /* ───────── 紙面 ───────── */
 function drawSheet(){
@@ -530,7 +592,7 @@ function drawSheet(){
   const leg=el('div',{className:'leg'});
   Object.keys(groups).sort((a,b)=>order(a)-order(b)).forEach(id=>{const c=catOf(id);
     leg.append(el('section',{className:'cat'},el('div',{className:'ico'},el('img',{src:picOf(c),alt:''}),c.name),
-      el('ol',{},...groups[id].map((g,i)=>el('li',{},el('span',{className:'no',textContent:i+1}),el('span',{textContent:g.name}))))));});
+      el('ol',{},...groups[id].map((g,i)=>el('li',{},el('span',{className:'no',textContent:i+1}),el('span',{},g.name,id==='cooking'&&i===0&&d.cook.trim()?el('small',{textContent:d.cook.trim()}):null))))));});
   Object.keys(KIND).forEach(k=>{const ns=Object.keys(d.marks).map(Number).filter(n=>d.marks[n]===k).sort((a,b)=>a-b); if(!ns.length) return;
     leg.append(el('section',{className:'mbox c-'+k},el('h3',{textContent:KIND[k]}),...(ns.some(n=>dayText(d,n))?ns.map(n=>el('div',{},el('b',{textContent:dayTag(d,n)}),el('span',{textContent:dayText(d,n)}))):[el('div',{className:'only',textContent:ns.map(n=>dayTag(d,n)).join('、')})])));});
   $('sheet').replaceChildren(el('header',{},el('div',{className:'t',textContent:d.title}),el('div',{className:'s',textContent:d.sub})),el('div',{className:'body'},cal,leg));
@@ -538,14 +600,14 @@ function drawSheet(){
 }
 function dayCell(d,n,first,no,wk){
   if(n<1||n>dimOf(d)) return el('div',{className:'day blank'+(first?' first':'')});
-  const k=d.marks[n], ls=d.lessons.filter(l=>l.d===n), off=!k&&ls.some(l=>l.cat==='off'), inn=el('div',{className:'in'});
-  const c=el('div',{className:'day'+(first?' first':'')+(k?' c-'+k:off?' off':'')},el('div',{className:'n'},String(n),k&&k!=='sp'?el('small',{textContent:KIND[k]}):null),inn);
+  const k=d.marks[n], ls=d.lessons.filter(l=>l.d===n), off=!k&&ls.some(l=>l.cat==='off'), hd=holidayOf(d,n), inn=el('div',{className:'in'});
+  const c=el('div',{className:'day'+(first?' first':'')+(k?' c-'+k:off?' off':'')},el('div',{className:'n'},String(n),k&&k!=='sp'?el('small',{textContent:KIND[k]}):null,hd&&!ls.some(l=>l.cat==='off'&&l.title===hd)?el('small',{className:'hd',textContent:hd}):null),inn);
   c.dataset.n=n;
   if(k){const t=dayText(d,n); if(k==='sp'){const m=el('div',{className:'mk'}); m.append(el('span',{className:'nb',textContent:'スペシャル'}),el('span',{className:'nb',textContent:'プログラム'})); inn.append(m);} if(t) inn.append(el('div',{className:k==='sp'?'tx':'mk',textContent:t}));}
   else{
     const ic=ls.filter(l=>catOf(l.cat)); if(ic.length>1) inn.style.setProperty('--i',ic.length>2?'10mm':wk?'9mm':'14mm');
     ic.forEach(l=>{const g=catOf(l.cat); inn.append(el('div',{className:'ico',title:nameOf(l)},el('span',{className:'p'},el('img',{src:picOf(g),alt:g.name}),el('span',{className:'no',textContent:no.get(l)})),g.name));});
-    ls.filter(l=>!catOf(l.cat)&&l.title).forEach(l=>inn.append(el('div',{className:'tx',textContent:l.title})));
+    ls.filter(l=>!catOf(l.cat)&&l.title).forEach(l=>inn.append(el('div',{className:'tx',textContent:l.cat==='text'?rn(l.title):l.title})));
   }
   return c;
 }
@@ -553,12 +615,104 @@ function dayCell(d,n,first,no,wk){
 function fitSheet(leg){
   const root=document.documentElement; let k=1.12; const over=()=>leg.scrollHeight>leg.clientHeight+1;
   do{root.style.setProperty('--k',k.toFixed(2)); k-=0.04;}while(over()&&k>0.45);
-  $('sheet').querySelectorAll('.day .in').forEach(b=>{const t=b.querySelectorAll('.mk,.tx'); let s=11.5; while(t.length&&(b.scrollHeight>b.clientHeight+1||b.scrollWidth>b.clientWidth+1)&&s>5.5){s-=0.5; t.forEach(e=>{e.style.fontSize=s+'pt';});}});
+  $('sheet').querySelectorAll('.day .in').forEach(b=>{const t=b.querySelectorAll('.mk,.tx'); let s=11.5*sizes.zm; if(sizes.zm!==1) t.forEach(e=>{e.style.fontSize=(e.className==='mk'?s:s*0.83)+'pt';}); while(t.length&&(b.scrollHeight>b.clientHeight+1||b.scrollWidth>b.clientWidth+1)&&s>5.5){s-=0.5; t.forEach(e=>{e.style.fontSize=s+'pt';});}});
+  // 大きくした画像・丸数字が日付の枠から出る時は、その枠の中だけ入る大きさまで戻す
+  if(sizes.zi>1||sizes.zn>1) $('sheet').querySelectorAll('.day .in').forEach(b=>{const t=[...b.querySelectorAll('.ico,.no')]; if(!t.length) return;
+    const out=()=>{const c=b.getBoundingClientRect(), d=b.parentNode.getBoundingClientRect(); return t.some(e=>{const x=e.getBoundingClientRect(); return x.top<c.top-1||x.bottom>c.bottom+1||x.left<d.left||x.right>d.right-1;});};
+    for(let f=1;out()&&f>0.4;f-=0.04){b.style.setProperty('--zi',Math.min(sizes.zi,sizes.zi*f)); b.style.setProperty('--zn',sizes.zn>1?Math.max(1,sizes.zn*f):sizes.zn);}});
   scaleView();
 }
 function scaleView(){
   const s=$('sheet'), z=Math.min(1.2,$('frame').clientWidth/s.offsetWidth);
   $('scale').style.transform='scale('+z+')'; $('scale').style.width=s.offsetWidth+'px'; $('frame').style.height=Math.ceil(s.offsetHeight*z)+'px';
+}
+
+/* ───────── 大きさの調整 ───────── */
+const SIZES={zi:'カレンダーの画像',zn:'丸数字',zl:'右のレッスン名',zm:'Season・SP の文字'};
+const sizes={zi:1,zn:1,zl:1,zm:1,...load('igk-size',{})};
+function applySizes(){Object.keys(SIZES).forEach(k=>document.documentElement.style.setProperty('--'+k,sizes[k]));}
+function drawSizes(){
+  $('sizes').replaceChildren(...Object.keys(SIZES).map(k=>{const v=el('span',{textContent:Math.round(sizes[k]*100)+'%'}), i=el('input',{type:'range',min:60,max:160,step:5,value:Math.round(sizes[k]*100)});
+    i.setAttribute('aria-label',SIZES[k]); i.oninput=()=>{sizes[k]=i.value/100; v.textContent=i.value+'%'; applySizes(); save('igk-size',sizes); drawSheet();};
+    return el('label',{className:'size'},SIZES[k],i,v);}));
+}
+
+/* ───────── PNG ───────── */
+// 紙面をそのまま SVG に入れて画像にする（外部の部品は使わない）
+async function makePng(scale=3){
+  const s=$('sheet'), w=s.offsetWidth, h=s.offsetHeight, copy=s.cloneNode(true), root=document.documentElement;
+  copy.style.boxShadow='none'; copy.classList.remove('pen-on');
+  const box=el('div',{}); box.setAttribute('xmlns','http://www.w3.org/1999/xhtml');
+  box.style.cssText=root.style.cssText+';font:'+getComputedStyle(document.body).font+';color:'+getComputedStyle(document.body).color;
+  box.append(el('style',{textContent:document.querySelector('style').textContent}),copy);
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'"><foreignObject x="0" y="0" width="100%" height="100%">'+new XMLSerializer().serializeToString(box)+'</foreignObject></svg>';
+  const img=new Image(); img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg); await img.decode(); await new Promise(r=>setTimeout(r,150));
+  const c=el('canvas',{width:w*scale,height:h*scale}), g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(img,0,0,c.width,c.height);
+  return new Promise((ok,ng)=>c.toBlob(b=>b?ok(b):ng(new Error('PNG')),'image/png'));
+}
+
+/* ───────── Season school の予定表 PDF ───────── */
+const SEASON=[['spring','spring|春'],['summer','summer|夏'],['autumn','autumn|fall|秋'],['winter','winter|冬']];
+function seasonOf(text,m){
+  const a=SEASON.find(([k,w])=>new RegExp('(?:'+w+')\\s*(?:season\\s*)?(?:school|スクール|休み|期講習)','i').test(text))||SEASON.find(([k,w])=>new RegExp('(?:'+w+')','i').test(text));
+  return a?a[0]:m>=3&&m<=5?'spring':m>=6&&m<=8?'summer':m>=9&&m<=11?'autumn':'winter';
+}
+const S_TAG='(?:\\s*[（(]?\\s*(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|Tu|Th|M|W|F|[月火水木金土日])(?:day|sday|nesday|rsday|urday|s)?\\.?(?![a-z])\\s*(?:曜日?)?[)）]?)';
+const S_DATE=new RegExp('^\\s*(?:(\\d{1,2})\\s*[\\/月.]\\s*(?=\\d)|('+NAME+')\\.?\\s*)?(\\d{1,2})(?!\\d|:\\d)\\s*(日|st|nd|rd|th)?('+S_TAG+')?\\s*([:：])?\\s*','i');
+const S_ANY=new RegExp('(?:^|\\s)\\d{1,2}\\s*[\\/月]\\s*\\d{1,2}(?!\\d)','');
+function readSeason(pages,base){
+  const ev=new Map(), clean=ls=>cleanLines(ls).map(l=>l.str).filter(t=>!OFF_RE.test(t)).join(' ').trim();
+  // 日付の年：PDF に書かれた年月 → 書かれた年 → いま開いている月に近い年、の順に決める。2 つ目からは前の日付に近い年
+  const years=(pages.flatMap(p=>p.items.map(i=>i.str)).join(' ').match(/(?<!\d)20\d\d(?!\d)/g)||[]).map(Number).filter(y=>Math.abs(y-base.y)<=2);
+  let anchor=null;
+  const near=m=>{const b=anchor||(years.length?{y:Math.min(...years),m}:base); const h={y:[b.y-1,b.y,b.y+1].sort((p,q)=>Math.abs(p*12+m-b.y*12-b.m)-Math.abs(q*12+m-b.y*12-b.m))[0],m}; anchor=anchor||h; return h;};
+  const put=(map,h,d,t)=>{if(t&&h.m>=1&&h.m<=12&&d>=1&&d<=dimOf(h)) {const k=h.y+'-'+h.m+'-'+d; if(!map.has(k)) map.set(k,{y:h.y,m:h.m,d,text:t});}};
+  pages.forEach(p=>{
+    const items=joinPieces(p.items.filter(i=>i.str&&i.str.trim())), T=findTitles(items), own=T.list.find(t=>t.solo)||T.list[0]||null, home=own?{y:own.y,m:own.m}:base; if(own) anchor=home;
+    // 1) カレンダー形式
+    const cal=parsePage(p.items,p.V,p.H,own?null:base,null), days={};
+    if(cal.h){cal.lessons.filter(l=>l.cat!=='off').forEach(l=>{(days[l.d]=days[l.d]||[]).push(entryText(l));}); if(Object.keys(days).length>=2){Object.keys(days).forEach(n=>put(ev,cal.h,+n,days[n].join(' / '))); return;}}
+    const dateOf=(m)=>({h:m[1]?near(+m[1]):m[2]?near(mIdx(m[2])):home,d:+m[3]});
+    // 2) 1 行に「12/25 (F) Christmas Party」のように並ぶ形式
+    const list=new Map(); let cur=null; const lines=[];
+    [...items].sort((a,b)=>a.y-b.y||a.x-b.x).forEach(it=>{const l=lines[lines.length-1]; if(l&&Math.abs(l.y-it.y)<=it.h*0.5) l.list.push(it); else lines.push({y:it.y,h:it.h,list:[it]});});
+    const close=()=>{if(cur) put(list,cur.h,cur.d,clean(cur.lines)); cur=null;};
+    lines.forEach(l=>{
+      const ln=readLines({list:l.list})[0], m=S_DATE.exec(ln.str), strong=m&&(m[1]||m[2]||m[4]||m[5]||m[6]), rest=m?ln.str.slice(m[0].length).trim():'';
+      if(strong&&rest&&!/^[~〜\-–—]\s*(?:\d|[A-Z][a-z]{2})/.test(rest)&&!S_ANY.test(rest)){
+        close(); const xs=l.list.map(i=>i.x).sort((a,b)=>a-b); cur={...dateOf(m),lines:[{...ln,str:rest.replace(/^[\-–—・]\s*/,'')}],x:xs[1]!=null?xs[1]:xs[0]+ln.w*(1-rest.length/ln.str.length),y:l.y,ht:l.h};
+      }else if(cur&&!m&&l.y-cur.y<=Math.max(l.h,cur.ht)*1.9&&Math.min(...l.list.map(i=>i.x))>=cur.x-8){cur.lines.push(ln);cur.y=l.y;}
+      else close();
+    });
+    close();
+    // 3) 日付の下に内容がある形式
+    const under=new Map(), an=items.map(it=>({it,m:S_DATE.exec(it.str)})).filter(a=>a.m&&!a.it.str.slice(a.m[0].length).trim()).map(a=>({...dateOf(a.m),x:a.it.x,y:a.it.y,h2:a.it.h,it:a.it})), used=new Set(an.map(a=>a.it));
+    an.forEach(a=>{
+      const row=an.filter(b=>Math.abs(b.y-a.y)<4).sort((p,q)=>p.x-q.x), i=row.indexOf(a), gaps=row.slice(1).map((b,k)=>b.x-row[k].x), gap=gaps.length?median(gaps):150;
+      const lo=i>0?(row[i-1].x+a.x)/2:a.x-gap/2, hi=row[i+1]?(row[i+1].x+a.x)/2:a.x+gap/2, below=an.filter(b=>b.y>a.y+8).map(b=>b.y-b.h2*1.3), end=Math.min(a.y+130,...below);
+      const cell=items.filter(t=>!used.has(t)&&t.y>a.y+2&&t.y<end&&t.w<gap*1.3).filter(t=>{const c=Math.min(t.x+t.w/2,t.x+gap*0.45); return c>=lo&&c<hi;});
+      if(cell.length) put(under,a.h,a.d,clean(readLines({list:cell})));
+    });
+    (under.size>list.size?under:list).forEach((v,k)=>{if(!ev.has(k)) ev.set(k,v);});
+  });
+  return [...ev.values()].sort((a,b)=>a.y-b.y||a.m-b.m||a.d-b.d);
+}
+let pool=[]; // 読み込んだ Season school（あとから読み込む月にも入れる）
+function placeSeason(evs,into){
+  let n=0;
+  evs.forEach(e=>{const ds=into.filter(x=>same(x,e)); if(ds.length) n++; ds.forEach(d=>{d.lessons=d.lessons.filter(l=>!(l.auto&&l.d===e.d)); d.marks[e.d]=e.kind; d.texts[e.d]=e.text;});});
+  return n;
+}
+async function openSeason(f){
+  if(!f) return; const say=t=>$('snote').replaceChildren(el('div',{className:'warn',textContent:t}));
+  say('読み込み中…');
+  try{
+    const pages=await loadPdf(await f.arrayBuffer(),true), base={y:D().y,m:D().m}, ev=readSeason(pages,base);
+    if(!ev.length){say(pages.every(p=>!p.items.some(i=>i.str.trim()))?'文字の情報がない PDF（画像だけ）なので読めません。日付を塗って、内容を入力してください。':'日付と内容を読み取れませんでした。日付を塗って、内容を入力してください。');return;}
+    const kind=seasonOf(pages.flatMap(p=>p.items.map(i=>i.str)).join(' '),ev[0].m); const add=ev.map(e=>({...e,kind})); pool=[...pool.filter(o=>!add.some(e=>same(o,e)&&o.d===e.d)),...add];
+    const n=placeSeason(add,docs), left=[...new Set(add.filter(e=>!docs.some(d=>same(d,e))).map(ymText))]; touch(); show(cur);
+    say(KIND[kind]+'：'+(n?n+' 日分を入れました。内容を確認してください。':'')+(left.length?left.join('、')+' の分は、その月の PDF を読み込むと入ります。':''));
+  }catch(e){console.error(e); say(e.name==='InvalidPDFException'?'PDF ファイルではないようです。':'読み込めませんでした：'+e.message);}
 }
 
 /* ───────── 操作パネル ───────── */
@@ -571,8 +725,8 @@ function drawList(){
     const n=el('input',{type:'number',min:1,max:31,value:l.d}), c=catSelect(l.cat), t=el('input',{type:'text',value:l.title,placeholder:'レッスン名'}), x=el('button',{className:'x',textContent:'×',title:'削除'});
     n.setAttribute('aria-label','日'); c.setAttribute('aria-label','項目'); t.setAttribute('aria-label','レッスン名'); x.setAttribute('aria-label','削除');
     const row=el('div',{className:'les'},n,c,t,x), look=()=>row.classList.toggle('look',!l.title.trim()&&!['show','off'].includes(l.cat)||l.cat==='text'); look();
-    n.oninput=()=>{l.d=+n.value;touch();refresh();}; t.oninput=()=>{l.title=t.value;touch();look();refresh();};
-    c.onchange=()=>{l.cat=c.value;delete l.solo;touch();look();refresh();}; x.onclick=()=>{d.lessons.splice(d.lessons.indexOf(l),1);touch();drawList();refresh();};
+    n.oninput=()=>{l.d=+n.value;delete l.auto;touch();refresh();}; t.oninput=()=>{l.title=t.value;delete l.auto;touch();look();refresh();};
+    c.onchange=()=>{l.cat=c.value;delete l.solo;delete l.auto;touch();look();refresh();}; x.onclick=()=>{d.lessons.splice(d.lessons.indexOf(l),1);touch();drawList();refresh();};
     return row;}));
 }
 function drawMarks(){
@@ -603,18 +757,19 @@ function drawTabs(){
 }
 function show(i){
   cur=i; const d=D(), last=dimOf(d), iso=n=>d.y+'-'+String(d.m).padStart(2,'0')+'-'+String(n).padStart(2,'0');
-  $('title').value=d.title; $('sub').value=d.sub; $('year').value=d.y; $('month').value=d.m;
+  $('title').value=d.title; $('sub').value=d.sub; $('cook').value=d.cook; $('year').value=d.y; $('month').value=d.m;
   $('from').value=iso(1); $('to').value=iso(last);
   const notes=[...d.notes], empty=d.lessons.filter(l=>catOf(l.cat)&&!l.title.trim()&&l.cat!=='show'), noPic=CATS.filter(c=>!pics[c.id]&&!ICONS[c.id]&&d.lessons.some(l=>l.cat===c.id));
   if(empty.length) notes.push('PDF に名前が書かれていないレッスン：'+empty.map(l=>d.m+'/'+l.d+' '+catOf(l.cat).name).join('、'));
+  if(d.file&&d.added.length) notes.push('PDF にない祝日を追加しました：'+d.added.join('、')+'（いらない時は一覧で × を押してください）');
   if(noPic.length) notes.push('画像がない項目は、仮の丸で表示しています：'+noPic.map(c=>c.name).join('、'));
   $('notes').replaceChildren(...notes.map(n=>el('div',{className:'warn',textContent:n})));
   drawTabs(); drawList(); drawMarks(); drawSheet();
 }
-const blankDoc=()=>{const t=new Date(); return newDoc({y:t.getFullYear(),m:t.getMonth()+1});};
+const blankDoc=()=>{const t=new Date(); return addHolidays(newDoc({y:t.getFullYear(),m:t.getMonth()+1}));};
 function docFrom(page,r,file){
   const marks={}; r.sp.forEach(n=>{marks[n]='sp';});
-  return newDoc(r.h,{sub:r.sub||'',lessons:r.lessons,marks,notes:r.notes,page,file});
+  return addHolidays(newDoc(r.h,{sub:r.sub||'',lessons:r.lessons,marks,notes:r.notes,page,file}));
 }
 async function openFiles(files){
   const list=[...files]; if(!list.length) return;
@@ -628,7 +783,12 @@ async function openFiles(files){
         d.sig=sig; if([...docs,...got].some(e=>same(e,d)&&e.sig===sig)) twin++; else got.push(d);});
     }catch(e){console.error(e); say.push(f.name+'：'+(e.name==='PasswordException'?'パスワード付きの PDF です。':e.name==='InvalidPDFException'?'PDF ファイルではないようです。':e.message));}
   }
-  if(got.length){docs=[...docs.filter(d=>d.file||d.lessons.length||Object.keys(d.marks).length),...got].sort((a,b)=>a.y-b.y||a.m-b.m); show(docs.indexOf(got.sort((a,b)=>a.y-b.y||a.m-b.m)[0]));}
+  if(got.length){
+    // PDF の前に色だけ塗ってあった月は、色と内容を引きついで 1 つにする
+    docs=docs.filter(o=>{const t=!o.file&&!o.lessons.some(l=>!l.auto)&&got.filter(d=>same(d,o)); if(!t||!t.length) return true;
+      t.forEach(d=>{Object.assign(d.marks,o.marks); Object.assign(d.texts,o.texts); d.cook=d.cook||o.cook; d.lessons=d.lessons.filter(l=>!(l.auto&&d.marks[l.d]));}); return false;});
+    placeSeason(pool,got);
+    docs=[...docs.filter(d=>d.file||d.lessons.some(l=>!l.auto)||Object.keys(d.marks).length),...got].sort((a,b)=>a.y-b.y||a.m-b.m); show(docs.indexOf(got.sort((a,b)=>a.y-b.y||a.m-b.m)[0]));}
   else show(cur);
   $('msg').textContent=got.length?got.map(ymText).join('、')+' を読み込みました。':''; if(twin) say.unshift('同じ内容の PDF があったので、1 つにまとめました。');
   $('notes').prepend(...say.map(s=>el('div',{className:'warn',textContent:s})));
@@ -655,9 +815,18 @@ $('paint').onclick=()=>{
 $('title').oninput=()=>{D().title=$('title').value;touch();drawSheet();}; $('sub').oninput=()=>{D().sub=$('sub').value;touch();drawSheet();};
 $('add').onclick=()=>{const l={d:1,cat:'science',title:''}; D().lessons.unshift(l); touch(); drawList(); refresh(); const r=$('list').children[D().lessons.indexOf(l)]; r.scrollIntoView({block:'nearest'}); r.querySelector('input').focus();};
 $('wkend').onchange=drawSheet;
+$('hol').onchange=()=>{docs.forEach(addHolidays); show(cur);};
+$('cook').oninput=()=>{D().cook=$('cook').value;touch();drawSheet();};
+$('ren').value=load('igk-rename','Make Christmas Cards => Christmas Cards'); readRenames($('ren').value);
+$('ren').oninput=()=>{readRenames($('ren').value); save('igk-rename',$('ren').value); refresh();};
+$('sfile').onchange=e=>{const f=e.target.files[0]; e.target.value=''; openSeason(f);};
+$('sizeReset').onclick=()=>{Object.keys(SIZES).forEach(k=>{sizes[k]=1;}); save('igk-size',sizes); applySizes(); drawSizes(); drawSheet();};
+$('png').onclick=async()=>{const b=$('png'), m=$('pngMsg'); b.disabled=true; m.textContent='画像を作っています…';
+  try{const d=D(), u=URL.createObjectURL(await makePng()), a=el('a',{href:u,download:'IGK_Newsletter_'+d.y+'_'+String(d.m).padStart(2,'0')+'.png'}); document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),10000); m.textContent='画像を保存しました。ダウンロードを確認してください。';}
+  catch(e){console.error(e); m.textContent='画像を作れませんでした。「印刷 / PDF」を使ってください。';} b.disabled=false;};
 $('reread').onclick=()=>{const d=D(), h={y:+$('year').value,m:+$('month').value}; if(!(h.y>=2020&&h.y<=2099)) return;
   if(d.page){if(edited&&!confirm('修正した内容は消えます。よろしいですか？')) return; const r=parsePage(d.page.items,d.page.V,d.page.H,h,null); if(r.h) docs[cur]=docFrom(d.page,r,d.file);}
-  else docs[cur]=newDoc(h,{lessons:d.lessons,marks:d.marks,texts:d.texts}); show(cur);};
+  else docs[cur]=addHolidays(newDoc(h,{lessons:d.lessons,marks:d.marks,texts:d.texts,cook:d.cook})); show(cur);};
 $('addCat').onclick=()=>{const n=$('newCat').value.trim(); if(!n) return; if(CATS.some(c=>keyOf(c.name)===keyOf(n))){alert('同じ名前の項目があります。');return;}
   const own=[...CATS.filter(c=>c.own).map(c=>c.name),n]; save('igk-cats',own); setCats(own); $('newCat').value='';
   docs.forEach(d=>d.lessons.forEach(l=>{if(l.cat==='text'){const h=byHead(l.title); if(h) Object.assign(l,{cat:h.cat,title:h.title||h.alt||''});}})); drawPics(); show(cur);};
@@ -673,22 +842,8 @@ $('picReset').onclick=()=>{if(!confirm('差し替えた画像と、追加した�
 $('print').onclick=()=>window.print();
 window.addEventListener('resize',scaleView);
 window.addEventListener('beforeunload',e=>{if(edited) e.preventDefault();});
-docs=[blankDoc()]; drawPens(); drawPics(); show(0);
+applySizes(); drawSizes(); docs=[blankDoc()]; drawPens(); drawPics(); show(0);
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(drawSheet);
 </script>
 </body>
 </html>
-
-      items.forEach((it,i)=>{ const n=it.str.match(/^(\d{1,2})(?=\s|$)/); if(!n||+n[1]<1||+n[1]>dim) return; const wd=new Date(y,m-1,+n[1]).getDay(); if(wd%6) cand.push({i,wd,x:it.x}); });
-      const mid={}; [1,2,3,4,5].forEach(w=>{ const xs=cand.filter(c=>c.wd===w).map(c=>c.x).sort((a,b)=>a-b); mid[w]=xs[Math.floor(xs.length/2)]; });
-      const ok=new Map(cand.filter(c=>Math.abs(c.x-mid[c.wd])<12).map(c=>[c.i,['M','Tu','W','Th','F'][c.wd-1]]));
-      items=items.map((it,i)=>ok.has(i)?{...it,str:it.str.replace(/^\d{1,2}/,'$& ('+ok.get(i)+')')}:it);
-    }
-    return basePdf(items,opts);
-  };
-  CAT_PATTERNS.push([/^stem(?=\s|$)/i,'Science','prefix']);
-  const baseClass=classifyText;
-  classifyText=(t,d,r,w)=>{ const s=t&&!matchCat(t)&&t.match(/^(.*\S)\s+(art|craft)$/i); return baseClass(s?s[2]+' '+s[1]:t,d,r,w); };
-}
-document.getElementById("f").onchange=async e=>{const f=e.target.files[0],m=document.getElementById("m");if(!f)return;let t=await f.text();if(!t.includes("function addon()")){m.textContent="v2 のファイルを選んでください。";return}if(t.includes("function addon2()")){m.textContent="修正済みです。";return}const i=t.lastIndexOf("</body>");t=t.slice(0,i)+"<script>("+addon2.toString()+")();<\/script>\n"+t.slice(i);const l=document.createElement("a");l.href=URL.createObjectURL(new Blob([t],{type:"text/html"}));l.download="IGK_Newsletter_Tool_v3.html";l.click();m.textContent="v3 を保存しました。";};
-</script>
